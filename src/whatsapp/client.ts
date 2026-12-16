@@ -10,6 +10,8 @@ export interface WhatsAppClient {
   sendTemplate(to: string, name: string, bodyParams: string[], buttonPayloads?: string[]): Promise<void>;
   /** Transcript of a voice note (made by Kapso), or null if not available. */
   getTranscript(messageId: string): Promise<string | null>;
+  /** Latest message a person typed to `phone` from the WhatsApp Business app since `since` (auto-replies excluded). */
+  lastHumanReplyAt(phone: string, since: Date): Promise<Date | null>;
 }
 
 type SentMessage =
@@ -22,6 +24,12 @@ type SentMessage =
 export class FakeWhatsAppClient implements WhatsAppClient {
   public sent: SentMessage[] = [];
   public transcripts = new Map<string, string>();
+  public humanReplies = new Map<string, Date>();
+
+  async lastHumanReplyAt(phone: string, since: Date): Promise<Date | null> {
+    const at = this.humanReplies.get(phone);
+    return at && at >= since ? at : null;
+  }
 
   async getTranscript(messageId: string): Promise<string | null> {
     return this.transcripts.get(messageId) ?? null;

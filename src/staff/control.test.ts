@@ -5,6 +5,7 @@ import { MemoryOrderRepository } from "../orders/memoryOrderRepository";
 import { FakeWhatsAppClient } from "../whatsapp/client";
 import { PICKUP_ADDRESS, PICKUP_ZONE, type OrderDraft } from "../domain/order";
 import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
+import { isBotPaused, resetBotPause } from "../bot/botPause";
 
 function draft(): OrderDraft {
   return {
@@ -130,6 +131,27 @@ describe("pickup orders and delivery switch", () => {
     } finally {
       setDeliveryEnabled(true);
     }
+  });
+});
+
+describe("bot on/off commands", () => {
+  it("parses the global and per-chat switches", () => {
+    expect(parseStaffCommand("bot off")).toEqual({ action: "bot", on: false });
+    expect(parseStaffCommand("Bot ON")).toEqual({ action: "bot", on: true });
+    expect(parseStaffCommand("bot off 300 123 4567")).toEqual({ action: "bot", on: false, phone: "573001234567" });
+    expect(parseStaffCommand("bot on +57 3001234567")).toEqual({ action: "bot", on: true, phone: "573001234567" });
+  });
+
+  it("bot off silences the bot and confirms to staff", async () => {
+    resetBotPause();
+    const wa = new FakeWhatsAppClient();
+    const ctrl = new StaffController(new OrderService(new MemoryOrderRepository()), wa);
+    await ctrl.handle("bot off", "cocina");
+    expect(await isBotPaused("57300", new Date(), async () => null)).toBe(true);
+    await ctrl.handle("bot on", "cocina");
+    expect(await isBotPaused("57300", new Date(), async () => null)).toBe(false);
+    expect(wa.sent.filter((m) => m.to === "cocina").length).toBe(2);
+    resetBotPause();
   });
 });
 

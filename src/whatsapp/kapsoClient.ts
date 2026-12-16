@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { WhatsAppClient as KapsoSdkClient } from "@kapso/whatsapp-cloud-api";
 import type { WhatsAppClient } from "./client";
 import { CATALOG_THUMBNAIL_RETAILER_ID } from "../config/menu";
+import { isAutoReply } from "../bot/botPause";
 
 const KAPSO_BASE_URL = "https://api.kapso.ai/meta/whatsapp";
 
@@ -84,6 +85,26 @@ export class KapsoWhatsAppClient implements WhatsAppClient {
       await new Promise((r) => setTimeout(r, 2000));
     }
     return null;
+  }
+
+  async lastHumanReplyAt(phone: string, since: Date): Promise<Date | null> {
+    // Kapso tags what staff types in the WhatsApp Business app as origin "business_app" (the bot is "cloud_api").
+    // No `fields` param: it drops `origin`. lazy: one page of 100 covers 30 min at this volume.
+    const res: any = await this.sdk.messages.query({
+      phoneNumberId: this.phoneNumberId,
+      direction: "outbound",
+      since: since.toISOString(),
+      limit: 100,
+    } as any);
+    let latest = 0;
+    for (const m of res?.data ?? []) {
+      const k = m.kapso ?? {};
+      if (k.origin !== "business_app") continue;
+      if (String(k.phoneNumber ?? k.phone_number ?? m.to ?? "") !== phone) continue;
+      if (isAutoReply(String(k.content ?? m.text?.body ?? ""))) continue;
+      latest = Math.max(latest, Number(m.timestamp) * 1000);
+    }
+    return latest ? new Date(latest) : null;
   }
 
   async downloadMedia(mediaId: string): Promise<{ bytes: Buffer; ext: string }> {

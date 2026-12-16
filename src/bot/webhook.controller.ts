@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Inject, Logger, Post, Query, Res, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Inject, Logger, Optional, Post, Query, Res, UseGuards } from "@nestjs/common";
 import type { Response } from "express";
 import { parseWebhook } from "../whatsapp/webhook";
 import { Orchestrator } from "../agent/orchestrator";
 import { StaffController, parseStaffCommand } from "../staff/control";
 import { BOT_CONFIG, type BotConfig } from "./botConfig";
 import { WhatsAppSignatureGuard } from "./whatsappSignature.guard";
+import { isBotPaused } from "./botPause";
+import { WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 
 export const VERIFY_TOKEN = Symbol("VerifyToken");
 
@@ -19,6 +21,7 @@ export class WebhookController {
     private staff: StaffController,
     @Inject(BOT_CONFIG) private config: BotConfig,
     @Inject(VERIFY_TOKEN) private verifyToken: string,
+    @Optional() @Inject(WHATSAPP_CLIENT) private whatsapp?: WhatsAppClient,
   ) {}
 
   /** Runs tasks for the same key one after another. lazy: in-process, single instance only. */
@@ -76,6 +79,12 @@ export class WebhookController {
           }
           if (this.config.allowedSenders !== "*" && !this.config.allowedSenders.includes(msg.from)) {
             this.logger.log(`Ignoring message ${msg.messageId} from sender outside ALLOWED_SENDERS`);
+            return;
+          }
+          // A person from the shop is handling this chat (or staff switched the bot off): stay out.
+          const lookup = async (phone: string, since: Date) => (await this.whatsapp?.lastHumanReplyAt(phone, since)) ?? null;
+          if (await isBotPaused(msg.from, this.config.now(), lookup)) {
+            this.logger.log(`Bot paused for this chat; message ${msg.messageId} left to staff`);
             return;
           }
           if (msg.kind === "text") await this.orchestrator.handleText(msg.from, msg.text, msg.profileName);

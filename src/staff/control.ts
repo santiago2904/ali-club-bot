@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
 import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
+import { setBotEnabled, setChatBot } from "../bot/botPause";
 import { OrderService } from "../orders/orderService";
 import { WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 
@@ -9,17 +10,26 @@ export type StaffCommand =
   | { action: "approve" | "reject"; orderNumber: number; reason?: string }
   | { action: "ready"; orderNumber: number }
   | { action: "delivered"; orderNumber: number }
-  | { action: "delivery"; on: boolean };
+  | { action: "delivery"; on: boolean }
+  | { action: "bot"; on: boolean; phone?: string };
 
 const RE = /^(aprobar|rechazar)\s+#?(\d+)\s*(.*)$/i;
 const READY_RE = /^listo\s+#?(\d+)$/i;
 const DELIVERED_RE = /^entregad[oa]\s+#?(\d+)$/i;
+const BOT_RE = /^bot\s+(on|off)(?:\s+(\+?[\d\s-]{7,20}))?$/i;
 const DELIVERY_RE = /^domicilios?\s+(on|off|si|sí|no)$/i;
 
 export function parseStaffCommand(text: string): StaffCommand | null {
   const t = text.trim();
   const ready = READY_RE.exec(t);
   if (ready) return { action: "ready", orderNumber: Number(ready[1]) };
+  const bot = BOT_RE.exec(t);
+  if (bot) {
+    const digits = (bot[2] ?? "").replace(/\D/g, "");
+    // Colombian mobiles are typed without the country code.
+    const phone = digits.length === 10 ? `57${digits}` : digits;
+    return { action: "bot", on: bot[1].toLowerCase() === "on", ...(phone ? { phone } : {}) };
+  }
   const delivered = DELIVERED_RE.exec(t);
   if (delivered) return { action: "delivered", orderNumber: Number(delivered[1]) };
   const delivery = DELIVERY_RE.exec(t);
@@ -59,6 +69,19 @@ export class StaffController {
   async handle(text: string, reviewedBy: string): Promise<boolean> {
     const cmd = parseStaffCommand(text);
     if (!cmd) return false;
+
+    if (cmd.action === "bot") {
+      if (cmd.phone) setChatBot(cmd.phone, cmd.on, this.config?.now() ?? new Date());
+      else setBotEnabled(cmd.on);
+      const who = cmd.phone ? `en el chat de +${cmd.phone}` : "en TODOS los chats";
+      await this.whatsapp.sendText(
+        reviewedBy,
+        cmd.on
+          ? `🤖 Bot ACTIVADO ${who}.`
+          : `🔇 Bot APAGADO ${who}. Los clientes quedan a cargo del equipo. Para reactivar: bot on${cmd.phone ? ` ${cmd.phone}` : ""}`,
+      );
+      return true;
+    }
 
     if (cmd.action === "delivery") {
       setDeliveryEnabled(cmd.on);
