@@ -14,6 +14,13 @@ export interface OrderItem {
   name: string;
   quantity: number;
   unitPriceCop: number;
+  /** What the kitchen must know: sauces, "sin cebolla", etc. */
+  notes?: string;
+}
+
+/** How an item reads for the customer, the staff and the courier. */
+export function itemLabel(i: OrderItem): string {
+  return `${i.quantity} x ${i.name}${i.notes ? ` (${i.notes})` : ""}`;
 }
 
 export interface OrderDraft {

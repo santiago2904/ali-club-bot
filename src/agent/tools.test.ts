@@ -4,7 +4,7 @@ import { MemorySessionStore } from "../sessions/sessionStore";
 import { OrderService } from "../orders/orderService";
 import { MemoryOrderRepository } from "../orders/memoryOrderRepository";
 import { FakeWhatsAppClient } from "../whatsapp/client";
-import { isPickup } from "../domain/order";
+import { isPickup, itemLabel } from "../domain/order";
 import { setDeliveryEnabled } from "../config/delivery";
 
 function ctx(): ToolContext {
@@ -32,7 +32,7 @@ describe("runTool", () => {
 
   it("set_pickup lets the customer order without location or address, with no delivery fee", async () => {
     const c = ctx();
-    await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "BBQ, papas con rosada" }, c);
     await runTool("set_pickup", {}, c);
     await runTool("set_customer_details", { name: "Ana" }, c);
     const { result, confirmedOrderId } = await runTool("confirm_order", { paymentMethod: "cash" }, c);
@@ -46,7 +46,7 @@ describe("runTool", () => {
 
   it("summarize_order shows pickup instead of a delivery address", async () => {
     const c = ctx();
-    await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "BBQ, papas con rosada" }, c);
     await runTool("set_pickup", {}, c);
     const { result } = await runTool("summarize_order", {}, c);
     expect(result).toContain("Recoge en el local");
@@ -67,7 +67,7 @@ describe("runTool", () => {
 
   it("get_order_status lists every recent order of the customer with a plain status", async () => {
     const c = ctx();
-    await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "BBQ, papas con rosada" }, c);
     await runTool("set_pickup", {}, c);
     await runTool("set_customer_details", { name: "Ana" }, c);
     await runTool("confirm_order", { paymentMethod: "transfer" }, c);
@@ -88,7 +88,7 @@ describe("runTool", () => {
 
   it("keeps the last delivery data after confirming so the next order can reuse it", async () => {
     const c = ctx();
-    await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "BBQ, papas con rosada" }, c);
     await runTool("set_customer_details", { name: "Ana", address: "Cra 70 # 1-2" }, c);
     Object.assign(c.session.draft, { zone: "0.8 km", deliveryFeeCop: 4000, deliveryLat: 6.25, deliveryLng: -75.62 });
     await runTool("confirm_order", { paymentMethod: "cash" }, c);
@@ -100,9 +100,45 @@ describe("runTool", () => {
     expect(c.session.draft).toMatchObject({ customerName: "Ana", deliveryAddress: "Cra 70 # 1-2", zone: "0.8 km", deliveryFeeCop: 4000 });
   });
 
-  it("confirm_order requires a delivery location quote", async () => {
+  it("add_item keeps the customer's notes (sauces, changes) and shows them in the summary and the order", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "salsas BBQ y rosada" }, c);
+    expect((await runTool("summarize_order", {}, c)).result).toContain("salsas BBQ y rosada");
+    await runTool("set_pickup", {}, c);
+    await runTool("set_customer_details", { name: "Ana" }, c);
+    const { confirmedOrderId } = await runTool("confirm_order", { paymentMethod: "cash" }, c);
+    const order = await c.orders.getById(confirmedOrderId!);
+    expect(itemLabel(order!.items[0])).toBe("1 x Combo 8 alitas con papas a la francesa (salsas BBQ y rosada)");
+  });
+
+  it("the same product with different notes stays on separate lines", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "BBQ" }, c);
+    await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "rosada" }, c);
+    await runTool("add_item", { productId: "alitas_8", quantity: 2, notes: "BBQ" }, c);
+    expect(c.session.draft.items.map((i) => [i.quantity, i.notes])).toEqual([[3, "BBQ"], [1, "rosada"]]);
+  });
+
+  it("confirm_order refuses wings without sauces", async () => {
     const c = ctx();
     await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("set_pickup", {}, c);
+    await runTool("set_customer_details", { name: "Ana" }, c);
+    const { result, confirmedOrderId } = await runTool("confirm_order", { paymentMethod: "cash" }, c);
+    expect(confirmedOrderId).toBeUndefined();
+    expect(result).toContain("salsa");
+  });
+
+  it("set_item_notes adds notes to a product already in the order (e.g. from the catalog cart)", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("set_item_notes", { productId: "alitas_8", notes: "BBQ aparte" }, c);
+    expect(c.session.draft.items[0].notes).toBe("BBQ aparte");
+  });
+
+  it("confirm_order requires a delivery location quote", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "BBQ, papas con rosada" }, c);
     await runTool("set_customer_details", { name: "Ana", address: "Cra 70", neighborhood: "Laureles" }, c);
     const { result } = await runTool("confirm_order", { paymentMethod: "cash" }, c);
     expect(result).toContain("ubicación");
@@ -126,7 +162,7 @@ describe("runTool", () => {
 
   it("confirm_order (transfer) creates an order and reports its id", async () => {
     const c = ctx();
-    await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "BBQ, papas con rosada" }, c);
     await runTool("set_customer_details", { name: "Ana", address: "Cra 70", neighborhood: "Laureles" }, c);
     Object.assign(c.session.draft, { zone: "0.8 km", deliveryFeeCop: 3000 });
     const { result, confirmedOrderId } = await runTool("confirm_order", { paymentMethod: "transfer" }, c);
@@ -151,7 +187,7 @@ describe("runTool", () => {
 
   it("confirm_order resets the draft so a second order does not reuse confirmed items", async () => {
     const c = ctx();
-    await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "BBQ, papas con rosada" }, c);
     await runTool("set_customer_details", { name: "Ana", address: "Cra 70", neighborhood: "Laureles" }, c);
     Object.assign(c.session.draft, { zone: "0.8 km", deliveryFeeCop: 3000 });
     await runTool("confirm_order", { paymentMethod: "cash" }, c);

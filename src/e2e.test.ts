@@ -40,7 +40,7 @@ describe("E2E happy path (transfer)", () => {
     };
 
     const llm = new ScriptedLlm([
-      { text: "", toolUses: [{ id: "1", name: "add_item", input: { productId: "alitas_8", quantity: 1 } }], stopReason: "tool_use" },
+      { text: "", toolUses: [{ id: "1", name: "add_item", input: { productId: "alitas_8", quantity: 1, notes: "BBQ, papas con rosada" } }], stopReason: "tool_use" },
       { text: "", toolUses: [{ id: "2", name: "set_customer_details", input: { name: "Ana", address: "Cra 70", neighborhood: "Laureles" } }], stopReason: "tool_use" },
       { text: "", toolUses: [{ id: "2b", name: "request_location", input: {} }], stopReason: "tool_use" },
       { text: "", toolUses: [{ id: "3", name: "confirm_order", input: { paymentMethod: "transfer" } }], stopReason: "tool_use" },
@@ -85,7 +85,7 @@ describe("E2E happy path (cash)", () => {
     };
 
     const llm = new ScriptedLlm([
-      { text: "", toolUses: [{ id: "1", name: "add_item", input: { productId: "alitas_8", quantity: 1 } }], stopReason: "tool_use" },
+      { text: "", toolUses: [{ id: "1", name: "add_item", input: { productId: "alitas_8", quantity: 1, notes: "BBQ, papas con rosada" } }], stopReason: "tool_use" },
       { text: "", toolUses: [{ id: "2", name: "set_customer_details", input: { name: "Ana", address: "Cra 70", neighborhood: "Laureles" } }], stopReason: "tool_use" },
       { text: "", toolUses: [{ id: "2b", name: "request_location", input: {} }], stopReason: "tool_use" },
       { text: "", toolUses: [{ id: "3", name: "confirm_order", input: { paymentMethod: "cash" } }], stopReason: "tool_use" },

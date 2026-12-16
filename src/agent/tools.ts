@@ -2,7 +2,7 @@ import { getMenu, findProduct } from "../config/menu";
 import type { OrderService } from "../orders/orderService";
 import type { Session, SessionStore } from "../sessions/sessionStore";
 import type { WhatsAppClient } from "../whatsapp/client";
-import { calcSubtotalCop, calcTotalCop, emptyDraft, isPickup, PICKUP_ADDRESS, PICKUP_ZONE, statusText, type PaymentMethod } from "../domain/order";
+import { calcSubtotalCop, calcTotalCop, emptyDraft, isPickup, PICKUP_ADDRESS, PICKUP_ZONE, itemLabel, statusText, type PaymentMethod } from "../domain/order";
 import { isDeliveryEnabled } from "../config/delivery";
 
 export interface ToolContext {
@@ -22,7 +22,8 @@ export interface ToolDef {
 export const TOOL_DEFS: ToolDef[] = [
   { name: "get_menu", description: "Devuelve el menú con productos y precios.", input_schema: { type: "object", properties: {} } },
   { name: "request_location", description: "Pide al cliente compartir su ubicación de WhatsApp para calcular el domicilio por distancia.", input_schema: { type: "object", properties: {} } },
-  { name: "add_item", description: "Agrega un producto al pedido por su productId.", input_schema: { type: "object", properties: { productId: { type: "string" }, quantity: { type: "integer", minimum: 1 } }, required: ["productId", "quantity"] } },
+  { name: "add_item", description: "Agrega un producto al pedido por su productId. En notes van las salsas y cualquier indicación para cocina.", input_schema: { type: "object", properties: { productId: { type: "string" }, quantity: { type: "integer", minimum: 1 }, notes: { type: "string", description: "Salsas e indicaciones para cocina, p. ej. 'alitas en BBQ, papas con rosada', 'sin cebolla'." } }, required: ["productId", "quantity"] } },
+  { name: "set_item_notes", description: "Guarda o cambia las salsas/indicaciones de un producto que ya está en el pedido (p. ej. uno que llegó desde el catálogo).", input_schema: { type: "object", properties: { productId: { type: "string" }, notes: { type: "string" } }, required: ["productId", "notes"] } },
   { name: "remove_item", description: "Quita un producto del pedido por su productId.", input_schema: { type: "object", properties: { productId: { type: "string" } }, required: ["productId"] } },
   { name: "set_customer_details", description: "Guarda el nombre del cliente y, si es a domicilio, los detalles para encontrar la casa (dirección, apto/casa, referencias). Si recoge en el local, envía solo el nombre.", input_schema: { type: "object", properties: { name: { type: "string" }, address: { type: "string", description: "Dirección con apto/casa/torre y referencias para el domiciliario. Omítela si el cliente recoge en el local." } }, required: ["name"] } },
   { name: "get_order_status", description: "Devuelve el estado de TODOS los pedidos recientes del cliente (puede tener varios a la vez). Úsala siempre que pregunte cómo va su pedido, si ya viene, o cuánto falta.", input_schema: { type: "object", properties: {} } },
@@ -67,11 +68,21 @@ export async function runTool(
       const product = findProduct(String(input.productId));
       if (!product) return { result: `El producto "${input.productId}" no existe en el menú.` };
       const qty = Number(input.quantity);
-      const existing = draft.items.find((i) => i.productId === product.id);
+      const notes = input.notes ? String(input.notes).trim() : undefined;
+      // Same product with other sauces is a different line for the kitchen.
+      const existing = draft.items.find((i) => i.productId === product.id && (i.notes ?? "") === (notes ?? ""));
       if (existing) existing.quantity += qty;
-      else draft.items.push({ productId: product.id, name: product.name, quantity: qty, unitPriceCop: product.priceCop });
+      else draft.items.push({ productId: product.id, name: product.name, quantity: qty, unitPriceCop: product.priceCop, ...(notes ? { notes } : {}) });
       ctx.store.save(ctx.session);
-      return { result: `Agregado: ${qty} x ${product.name}.` };
+      return { result: `Agregado: ${qty} x ${product.name}${notes ? ` (${notes})` : ""}.` };
+    }
+
+    case "set_item_notes": {
+      const item = draft.items.find((i) => i.productId === String(input.productId));
+      if (!item) return { result: `El producto "${input.productId}" no está en el pedido.` };
+      item.notes = String(input.notes).trim();
+      ctx.store.save(ctx.session);
+      return { result: `Anotado para cocina: ${item.name} (${item.notes}).` };
     }
 
     case "remove_item": {
@@ -99,7 +110,7 @@ export async function runTool(
       const now = Date.now();
       const lines = orders.map((o, i) => {
         const mins = Math.max(0, Math.round((now - o.createdAt.getTime()) / 60_000));
-        const items = o.items.map((it) => `${it.quantity} x ${it.name}`).join(", ");
+        const items = o.items.map(itemLabel).join(", ");
         return `Pedido ${i + 1} (hace ${mins} min, ${cop(o.totalCop)}, ${isPickup(o) ? "para recoger" : "a domicilio"}): ${items} — ${statusText(o)}.`;
       });
       return {
@@ -141,7 +152,7 @@ export async function runTool(
       if (draft.items.length === 0) return { result: "El pedido está vacío." };
       const subtotal = calcSubtotalCop(draft.items);
       const total = calcTotalCop(subtotal, draft.deliveryFeeCop);
-      const lines = draft.items.map((i) => `- ${i.quantity} x ${i.name} (${cop(i.unitPriceCop)})`);
+      const lines = draft.items.map((i) => `- ${itemLabel(i)} — ${cop(i.unitPriceCop)} c/u [productId: ${i.productId}]`);
       return {
         result: [
           "Resumen del pedido:",
@@ -161,6 +172,9 @@ export async function runTool(
       if (!draft.customerName) missing.push("nombre");
       if (!draft.deliveryAddress) missing.push("dirección");
       if (!draft.zone) missing.push("ubicación con cobertura (request_location) o recoger en el local (set_pickup)");
+      if (draft.items.some((i) => i.productId.startsWith("alitas_") && !i.notes)) {
+        missing.push("salsa de las alitas y salsa de las papas (pregúntalas y guárdalas con set_item_notes)");
+      }
       if (missing.length) return { result: `Falta información: ${missing.join(", ")}.` };
 
       const method = input.paymentMethod as PaymentMethod;

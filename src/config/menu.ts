@@ -12,6 +12,11 @@ export interface Product {
 // Meta requires a product thumbnail on catalog messages (Papa's club).
 export const CATALOG_THUMBNAIL_RETAILER_ID = "grn0mye6y0";
 
+// Sauce options the bot may offer. Empty = the bot asks openly and writes down what the customer says.
+// Fill these with the real lists from the business.
+export const WING_SAUCES: string[] = [];
+export const FRIES_SAUCES: string[] = [];
+
 const MENU: Product[] = [
   { id: "alitas_4", name: "Combo 4 alitas con papas a la francesa", priceCop: 10000, retailerId: "7qepppebuq" },
   { id: "alitas_8", name: "Combo 8 alitas con papas a la francesa", priceCop: 18000 },

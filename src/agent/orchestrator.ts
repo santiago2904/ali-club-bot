@@ -5,7 +5,7 @@ import { OrderService } from "../orders/orderService";
 import { WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 import { PROOF_STORAGE, type ProofStorage } from "../storage/proofStorage";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
-import { isPickup, mapsLink, type Order } from "../domain/order";
+import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { RECEIPT_CHECKER, describeReceipt, type ReceiptChecker } from "./receiptChecker";
 import { CLOSED_HOURS_CONTACTS, type ClosedHoursContacts } from "../sessions/closedHoursContacts";
 import { buildSystemPrompt } from "./prompt";
@@ -316,7 +316,7 @@ export class Orchestrator {
 
   async notifyStaffPendingReview(order: Order): Promise<void> {
     const cop = (n: number) => `$${n.toLocaleString("es-CO")}`;
-    const items = order.items.map((i) => `${i.quantity} x ${i.name}`).join(", ");
+    const items = order.items.map(itemLabel).join(", ");
     const pickup = isPickup(order);
     const payment =
       order.paymentMethod === "transfer"

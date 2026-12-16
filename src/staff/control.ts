@@ -1,6 +1,6 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
-import { isPickup, mapsLink, type Order } from "../domain/order";
+import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { OrderService } from "../orders/orderService";
 import { WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
@@ -147,7 +147,7 @@ export class StaffController {
         `+${order.customerPhone}`,
         order.deliveryAddress,
         mapsLink(order),
-        order.items.map((i) => `${i.quantity} x ${i.name}`).join(", "),
+        order.items.map(itemLabel).join(", "),
         charge,
       ]);
       return true;

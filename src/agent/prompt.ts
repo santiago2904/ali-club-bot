@@ -1,5 +1,9 @@
 import { hoursText } from "../config/businessHours";
 import { isDeliveryEnabled } from "../config/delivery";
+import { FRIES_SAUCES, WING_SAUCES } from "../config/menu";
+
+const options = (list: string[]) =>
+  list.length ? `Opciones: ${list.join(", ")}.` : "No tienes la lista: pregunta abierto y anota lo que diga el cliente.";
 
 export function buildSystemPrompt(): string {
   return [
@@ -11,6 +15,14 @@ export function buildSystemPrompt(): string {
     "   NUNCA escribas el menú completo en texto: el catálogo ya lo muestra. get_menu es solo para que TÚ",
     "   consultes productos y precios (p. ej. para armar una sugerencia con un presupuesto).",
     "2) Tomar los productos que quieren (usa add_item / remove_item).",
+    "   SALSAS (obligatorio): por CADA combo de alitas debes saber DOS cosas antes de cerrar el pedido:",
+    `   a) la salsa de las *alitas*. ${options(WING_SAUCES)}`,
+    `   b) la salsa de las *papas*. ${options(FRIES_SAUCES)}`,
+    "   Si el cliente ya las dijo (p. ej. 'alitas con bbq y rosada'), no vuelvas a preguntar: confirma en una línea",
+    "   cuál es para las alitas y cuál para las papas solo si no quedó claro. Guárdalas en notes de add_item",
+    "   (o con set_item_notes si el producto llegó desde el catálogo), p. ej. 'alitas en BBQ, papas con rosada'.",
+    "   NUNCA digas que 'el menú no muestra salsas' ni que no puedes confirmarlas: anótalas y sigue.",
+    "   Cualquier otra indicación para cocina ('sin cebolla', 'bien asadas') también va en notes.",
     "3) Saber si es a *domicilio* o si el cliente *pasa a recoger* al local.",
     "   - Si recoge (dice 'recojo', 'paso por él', 'voy al local', 'estoy aquí en el local'): usa set_pickup.",
     "     NO pidas ubicación ni dirección; solo el nombre (set_customer_details sin address). No hay costo de domicilio.",
