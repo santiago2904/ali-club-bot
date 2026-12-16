@@ -11,6 +11,7 @@ export const VERIFY_TOKEN = Symbol("VerifyToken");
 @Controller()
 export class WebhookController {
   private seen = new Set<string>();
+  private queues = new Map<string, Promise<void>>();
   private readonly logger = new Logger(WebhookController.name);
 
   constructor(
@@ -19,6 +20,16 @@ export class WebhookController {
     @Inject(BOT_CONFIG) private config: BotConfig,
     @Inject(VERIFY_TOKEN) private verifyToken: string,
   ) {}
+
+  /** Runs tasks for the same key one after another. lazy: in-process, single instance only. */
+  private inOrder(key: string, task: () => Promise<void>): Promise<void> {
+    const next = (this.queues.get(key) ?? Promise.resolve()).then(task);
+    this.queues.set(key, next);
+    void next.finally(() => {
+      if (this.queues.get(key) === next) this.queues.delete(key);
+    });
+    return next;
+  }
 
   @Get("health")
   health(): { ok: true } {
@@ -42,30 +53,33 @@ export class WebhookController {
       if (this.seen.has(msg.messageId)) continue;
       this.seen.add(msg.messageId);
 
-      try {
-        if (this.config.staffChatIds.includes(msg.from)) {
-          // Only commands and template buttons are staff actions; anything else is a normal chat.
-          if (msg.kind === "button") {
-            await this.staff.handleButton(msg.payload, msg.from);
-            continue;
+      // Two quick messages from one chat must not run concurrently: they share the session history.
+      await this.inOrder(msg.from, async () => {
+        try {
+          if (this.config.staffChatIds.includes(msg.from)) {
+            // Only commands and template buttons are staff actions; anything else is a normal chat.
+            if (msg.kind === "button") {
+              await this.staff.handleButton(msg.payload, msg.from);
+              return;
+            }
+            if (msg.kind === "text" && parseStaffCommand(msg.text)) {
+              await this.staff.handle(msg.text, msg.from);
+              return;
+            }
           }
-          if (msg.kind === "text" && parseStaffCommand(msg.text)) {
-            await this.staff.handle(msg.text, msg.from);
-            continue;
+          if (this.config.allowedSenders !== "*" && !this.config.allowedSenders.includes(msg.from)) {
+            this.logger.log(`Ignoring message ${msg.messageId} from sender outside ALLOWED_SENDERS`);
+            return;
           }
+          if (msg.kind === "text") await this.orchestrator.handleText(msg.from, msg.text, msg.profileName);
+          else if (msg.kind === "order") await this.orchestrator.handleOrder(msg.from, msg.items);
+          else if (msg.kind === "location") await this.orchestrator.handleLocation(msg.from, msg.lat, msg.lng);
+          else if (msg.kind === "image") await this.orchestrator.handleImage(msg.from, msg.mediaId);
+          else if (msg.kind === "audio") await this.orchestrator.handleAudio(msg.from, msg.messageId, msg.profileName);
+        } catch (err) {
+          this.logger.error(`Failed to process message ${msg.messageId}`, err as Error);
         }
-        if (this.config.allowedSenders !== "*" && !this.config.allowedSenders.includes(msg.from)) {
-          this.logger.log(`Ignoring message ${msg.messageId} from sender outside ALLOWED_SENDERS`);
-          continue;
-        }
-        if (msg.kind === "text") await this.orchestrator.handleText(msg.from, msg.text, msg.profileName);
-        else if (msg.kind === "order") await this.orchestrator.handleOrder(msg.from, msg.items);
-        else if (msg.kind === "location") await this.orchestrator.handleLocation(msg.from, msg.lat, msg.lng);
-        else if (msg.kind === "image") await this.orchestrator.handleImage(msg.from, msg.mediaId);
-        else if (msg.kind === "audio") await this.orchestrator.handleAudio(msg.from, msg.messageId, msg.profileName);
-      } catch (err) {
-        this.logger.error(`Failed to process message ${msg.messageId}`, err as Error);
-      }
+      });
     }
     return { received: true };
   }

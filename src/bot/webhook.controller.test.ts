@@ -49,6 +49,22 @@ describe("POST /webhook routing", () => {
     entry: [{ changes: [{ value: { messages: [{ from, id, type: "text", text: { body } }] } }] }],
   });
 
+  it("handles one message per sender at a time (two quick messages must not interleave)", async () => {
+    const { ctrl, orchestrator } = make();
+    const events: string[] = [];
+    orchestrator.handleText.mockImplementation((async (_from: string, text: string) => {
+      events.push(`start ${text}`);
+      await new Promise((r) => setTimeout(r, 10));
+      events.push(`end ${text}`);
+      return [];
+    }) as any);
+    await Promise.all([
+      ctrl.receive(textBody("57300", "q1", "buenas")),
+      ctrl.receive(textBody("57300", "q2", "ya?")),
+    ]);
+    expect(events).toEqual(["start buenas", "end buenas", "start ya?", "end ya?"]);
+  });
+
   it("routes a customer text to the orchestrator", async () => {
     const { ctrl, orchestrator } = make();
     await ctrl.receive(textBody("57300", "m1", "hola"));
