@@ -30,6 +30,7 @@ export const FIXED_ZONES: { name: string; feeCop: number; hint?: string }[] = [
   { name: "Rancho Lata", feeCop: 4000 },
   { name: "La Cuadra", feeCop: 4000 },
   { name: "Salón Rojo", feeCop: 4000 },
+  { name: "Pandora", feeCop: 5000 },
   { name: "Salado", feeCop: 6000 },
   { name: "San Michel", feeCop: 6000 },
   { name: "Nariño", feeCop: 6000 },

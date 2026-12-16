@@ -30,7 +30,8 @@ describe("delivery", () => {
     expect(fixedZoneFee("Salado")).toBe(6000);
     expect(fixedZoneFee("Santa Mónica")).toBe(7000);
     expect(fixedZoneFee("Laureles")).toBeUndefined();
-    expect(FIXED_ZONES.length).toBe(20);
+    expect(fixedZoneFee("Pandora")).toBe(5000);
+    expect(FIXED_ZONES.length).toBe(21);
   });
 
   it("rejects addresses beyond the last band", () => {
