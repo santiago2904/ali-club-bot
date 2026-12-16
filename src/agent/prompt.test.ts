@@ -8,4 +8,11 @@ describe("buildSystemPrompt", () => {
     expect(p).toMatch(/nunca inventes/i);
     expect(p).toMatch(/herramientas/i);
   });
+
+  it("teaches how customers really order sauces: bathed, on the side, and by portions", () => {
+    const p = buildSystemPrompt();
+    expect(p).toMatch(/bañadas/i);
+    expect(p).toMatch(/aparte/i);
+    expect(p).toMatch(/sin salsa/i);
+  });
 });

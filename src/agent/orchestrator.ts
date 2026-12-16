@@ -243,7 +243,10 @@ export class Orchestrator {
     );
     for (const staff of this.config.staffChatIds) {
       try {
-        await this.whatsapp.sendText(staff, `⚠️ El bot no pudo responder a +${phone}. Atiéndelo desde la app de WhatsApp Business.`);
+        // Template first: staff is often outside WhatsApp's 24h window, where free text is rejected.
+        await this.whatsapp
+          .sendTemplate(staff, "bot_necesita_ayuda", [`+${phone}`, "El asistente no pudo responder por un problema técnico"])
+          .catch(() => this.whatsapp.sendText(staff, `⚠️ El bot no pudo responder a +${phone}. Atiéndelo desde la app de WhatsApp Business.`));
       } catch (err) {
         console.error("Outage staff alert failed:", (err as Error).message);
       }

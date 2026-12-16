@@ -307,6 +307,16 @@ describe("Orchestrator when Claude is down", () => {
     await orch.handleText("57300", "hola??");
     const apologies = whatsapp.sent.filter((m) => m.to === "57300" && m.kind === "text" && m.text.includes("problema técnico"));
     expect(apologies).toHaveLength(1);
+    const alert = whatsapp.sent.find((m) => m.to === "staff-1");
+    // Template, so it also reaches staff outside WhatsApp's 24h window.
+    expect(alert && alert.kind === "template" && alert.name).toBe("bot_necesita_ayuda");
+    expect(alert && alert.kind === "template" && alert.bodyParams[0]).toBe("+57300");
+  });
+
+  it("falls back to plain text when the help template cannot be sent", async () => {
+    const { orch, whatsapp } = build(down);
+    whatsapp.sendTemplate = async () => { throw new Error("template not approved"); };
+    await orch.handleText("57300", "hola");
     expect(whatsapp.sent.some((m) => m.to === "staff-1" && m.kind === "text" && m.text.includes("+57300"))).toBe(true);
   });
 
