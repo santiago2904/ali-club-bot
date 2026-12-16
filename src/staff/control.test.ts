@@ -96,6 +96,19 @@ describe("pickup orders and delivery switch", () => {
     expect((await repo.findById(order.id))?.status).toBe("ready");
   });
 
+  it("entregado #N marks the order delivered and thanks the customer", async () => {
+    const repo = new MemoryOrderRepository();
+    const orders = new OrderService(repo);
+    const wa = new FakeWhatsAppClient();
+    const order = await orders.confirm("57300", draft(), "cash");
+    const ctrl = new StaffController(orders, wa);
+    await ctrl.handle(`aprobar #${order.number}`, "cocina");
+    wa.sent.length = 0;
+    expect(await ctrl.handle(`entregado #${order.number}`, "domiciliario")).toBe(true);
+    expect((await repo.findById(order.id))?.status).toBe("delivered");
+    expect(wa.sent.some((m) => m.to === "57300" && m.kind === "text" && m.text.includes("entregado"))).toBe(true);
+  });
+
   it("listo refuses an order that is not approved yet", async () => {
     const orders = new OrderService(new MemoryOrderRepository());
     const wa = new FakeWhatsAppClient();

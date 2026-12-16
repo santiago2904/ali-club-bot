@@ -136,6 +136,50 @@ describe("runTool", () => {
     expect(c.session.draft.items[0].notes).toBe("BBQ aparte");
   });
 
+  it("escalate_to_staff alerts the team with the customer's request", async () => {
+    const c = { ...ctx(), staffChatIds: ["staff-1"] };
+    const { result } = await runTool("escalate_to_staff", { reason: "Pregunta cuánto falta para su pedido" }, c);
+    const alert = (c.whatsapp as FakeWhatsAppClient).sent.find((m) => m.to === "staff-1");
+    expect(alert && alert.kind === "template" && alert.name).toBe("bot_necesita_ayuda");
+    expect(alert && alert.kind === "template" && alert.bodyParams).toEqual(["+57300", "Pregunta cuánto falta para su pedido"]);
+    expect(result).toContain("por este mismo chat");
+  });
+
+  it("escalate_to_staff tells staff which open orders the customer has", async () => {
+    const c = { ...ctx(), staffChatIds: ["staff-1"] };
+    await runTool("add_item", { productId: "taco_mixto", quantity: 1 }, c);
+    await runTool("set_pickup", {}, c);
+    await runTool("set_customer_details", { name: "Ana" }, c);
+    await runTool("confirm_order", { paymentMethod: "cash" }, c);
+    await runTool("escalate_to_staff", { reason: "Pregunta\ncuánto falta" }, c);
+    const alert = (c.whatsapp as FakeWhatsAppClient).sent.find((m) => m.kind === "template" && m.name === "bot_necesita_ayuda");
+    expect(alert && alert.kind === "template" && alert.bodyParams[1]).toBe("Pregunta cuánto falta [pedidos: #1]");
+  });
+
+  it("cancel_order cancels an order that is not in preparation yet and tells staff", async () => {
+    const c = { ...ctx(), staffChatIds: ["staff-1"] };
+    await runTool("add_item", { productId: "taco_mixto", quantity: 1 }, c);
+    await runTool("set_pickup", {}, c);
+    await runTool("set_customer_details", { name: "Ana" }, c);
+    const { confirmedOrderId } = await runTool("confirm_order", { paymentMethod: "cash" }, c);
+    const { result } = await runTool("cancel_order", {}, c);
+    expect((await c.orders.getById(confirmedOrderId!))?.status).toBe("cancelled");
+    expect(result).toContain("cancelado");
+    expect((c.whatsapp as FakeWhatsAppClient).sent.some((m) => m.to === "staff-1")).toBe(true);
+  });
+
+  it("cancel_order does not cancel an order already in preparation: staff decides", async () => {
+    const c = { ...ctx(), staffChatIds: ["staff-1"] };
+    await runTool("add_item", { productId: "taco_mixto", quantity: 1 }, c);
+    await runTool("set_pickup", {}, c);
+    await runTool("set_customer_details", { name: "Ana" }, c);
+    const { confirmedOrderId } = await runTool("confirm_order", { paymentMethod: "cash" }, c);
+    await c.orders.review(confirmedOrderId!, "approved", "cocina");
+    const { result } = await runTool("cancel_order", {}, c);
+    expect((await c.orders.getById(confirmedOrderId!))?.status).toBe("approved");
+    expect(result).toContain("escalate_to_staff");
+  });
+
   it("confirm_order requires a delivery location quote", async () => {
     const c = ctx();
     await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "BBQ, papas con rosada" }, c);

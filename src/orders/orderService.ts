@@ -83,6 +83,22 @@ export class OrderService {
     return this.repo.transition(orderId, "approved", "ready", by);
   }
 
+  /** Staff or courier says it was handed over. Returns null if it was not approved or ready. */
+  async markDelivered(orderId: string, by: string): Promise<Order | null> {
+    return (
+      (await this.repo.transition(orderId, "ready", "delivered", by)) ??
+      (await this.repo.transition(orderId, "approved", "delivered", by))
+    );
+  }
+
+  /** The customer cancels. Only before the kitchen starts; returns null otherwise. */
+  async cancel(orderId: string, by: string): Promise<Order | null> {
+    return (
+      (await this.repo.transition(orderId, "awaiting_payment", "cancelled", by)) ??
+      (await this.repo.transition(orderId, "pending_review", "cancelled", by))
+    );
+  }
+
   getByNumber(number: number): Promise<Order | null> {
     return this.repo.findByNumber(number);
   }

@@ -56,13 +56,20 @@ export class WebhookController {
       // Two quick messages from one chat must not run concurrently: they share the session history.
       await this.inOrder(msg.from, async () => {
         try {
-          if (this.config.staffChatIds.includes(msg.from)) {
+          const isStaff = this.config.staffChatIds.includes(msg.from);
+          if (isStaff) {
             // Only commands and template buttons are staff actions; anything else is a normal chat.
             if (msg.kind === "button") {
               await this.staff.handleButton(msg.payload, msg.from);
               return;
             }
             if (msg.kind === "text" && parseStaffCommand(msg.text)) {
+              await this.staff.handle(msg.text, msg.from);
+              return;
+            }
+          } else if (msg.from === this.config.courierChatId && msg.kind === "text") {
+            // The courier can only report a delivery.
+            if (parseStaffCommand(msg.text)?.action === "delivered") {
               await this.staff.handle(msg.text, msg.from);
               return;
             }

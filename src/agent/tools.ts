@@ -11,6 +11,19 @@ export interface ToolContext {
   orders: OrderService;
   whatsapp: WhatsAppClient;
   qrImagePath: string;
+  /** Who gets the alert when the bot hands a customer over to a person. */
+  staffChatIds?: string[];
+}
+
+/** Template first (works outside WhatsApp's 24h window), free text as fallback. Never throws. */
+async function alertStaff(ctx: ToolContext, reason: string): Promise<void> {
+  const phone = `+${ctx.session.phone}`;
+  for (const staff of ctx.staffChatIds ?? []) {
+    await ctx.whatsapp
+      .sendTemplate(staff, "bot_necesita_ayuda", [phone, reason])
+      .catch(() => ctx.whatsapp.sendText(staff, `⚠️ ${phone}: ${reason}. Atiéndelo desde la app de WhatsApp Business.`))
+      .catch((err) => console.error(`Staff alert to ${staff} failed:`, (err as Error).message));
+  }
 }
 
 export interface ToolDef {
@@ -27,6 +40,8 @@ export const TOOL_DEFS: ToolDef[] = [
   { name: "remove_item", description: "Quita un producto del pedido por su productId.", input_schema: { type: "object", properties: { productId: { type: "string" } }, required: ["productId"] } },
   { name: "set_customer_details", description: "Guarda el nombre del cliente y, si es a domicilio, los detalles para encontrar la casa (dirección, apto/casa, referencias). Si recoge en el local, envía solo el nombre.", input_schema: { type: "object", properties: { name: { type: "string" }, address: { type: "string", description: "Dirección con apto/casa/torre y referencias para el domiciliario. Omítela si el cliente recoge en el local." } }, required: ["name"] } },
   { name: "get_order_status", description: "Devuelve el estado de TODOS los pedidos recientes del cliente (puede tener varios a la vez). Úsala siempre que pregunte cómo va su pedido, si ya viene, o cuánto falta.", input_schema: { type: "object", properties: {} } },
+  { name: "escalate_to_staff", description: "Avisa a una persona del equipo del local para que atienda al cliente en este mismo chat. Úsala cuando el cliente pide algo que tú no puedes hacer o saber: cuánto falta, por qué se demora, cambiar o cancelar un pedido ya en preparación, un reclamo, o pide hablar con alguien.", input_schema: { type: "object", properties: { reason: { type: "string", description: "Qué necesita el cliente, en una frase clara para el equipo (incluye de qué pedido se trata)." } }, required: ["reason"] } },
+  { name: "cancel_order", description: "Cancela un pedido del cliente que aún NO está en preparación (esperando comprobante o en revisión). order es la posición que muestra get_order_status (1, 2, ...); sin order, cancela el más reciente.", input_schema: { type: "object", properties: { order: { type: "integer", minimum: 1 } } } },
   { name: "reuse_last_delivery", description: "Usa para el pedido actual el nombre y la dirección/ubicación del pedido anterior del cliente. Solo cuando el cliente confirme que es a la misma dirección.", input_schema: { type: "object", properties: {} } },
   { name: "set_pickup", description: "El cliente pasa a recoger el pedido al local: no se pide ubicación ni dirección y no se cobra domicilio.", input_schema: { type: "object", properties: {} } },
   { name: "summarize_order", description: "Devuelve el resumen del pedido con totales.", input_schema: { type: "object", properties: {} } },
@@ -119,6 +134,28 @@ export async function runTool(
           "No inventes tiempos de entrega: si pregunta cuánto falta y no lo sabes, dile que le consultas al local.",
         ].join("\n"),
       };
+    }
+
+    case "escalate_to_staff": {
+      // The model never sees internal order numbers; staff needs them to act.
+      const open = (await ctx.orders.recentByPhone(ctx.session.phone))
+        .filter((o) => !["delivered", "cancelled", "rejected"].includes(o.status))
+        .map((o) => `#${o.number}`);
+      const reason = String(input.reason ?? "El cliente necesita ayuda").replace(/\s+/g, " ").slice(0, 300);
+      await alertStaff(ctx, open.length ? `${reason} [pedidos: ${open.join(", ")}]` : reason);
+      return { result: "Equipo avisado. Dile al cliente que ya le avisaste al equipo y que alguien le responde por este mismo chat. No prometas tiempos." };
+    }
+
+    case "cancel_order": {
+      const orders = await ctx.orders.recentByPhone(ctx.session.phone);
+      const target = input.order ? orders[Number(input.order) - 1] : orders[orders.length - 1];
+      if (!target) return { result: "No encontré ese pedido. Usa get_order_status para ver los pedidos del cliente." };
+      const cancelled = await ctx.orders.cancel(target.id, "cliente");
+      if (!cancelled) {
+        return { result: `Ese pedido no se puede cancelar desde aquí (${statusText(target)}). Usa escalate_to_staff para que el equipo decida.` };
+      }
+      await alertStaff(ctx, `El cliente canceló el pedido #${cancelled.number} (${cop(cancelled.totalCop)}) antes de prepararse`);
+      return { result: `Pedido de ${cop(cancelled.totalCop)} cancelado. Confírmaselo al cliente.` };
     }
 
     case "reuse_last_delivery": {

@@ -109,6 +109,7 @@ export class Orchestrator {
         orders: this.orders,
         whatsapp: this.whatsapp,
         qrImagePath: this.config.qrImagePath,
+        staffChatIds: this.config.staffChatIds,
       };
 
       const toolResults: any[] = [];

@@ -15,6 +15,13 @@ describe("buildSystemPrompt", () => {
     expect(p).toMatch(/todas/i);
   });
 
+  it("speaks as the restaurant itself and escalates instead of sending the customer elsewhere", () => {
+    const p = buildSystemPrompt();
+    expect(p).toContain("escalate_to_staff");
+    expect(p).toMatch(/ERES el local/);
+    expect(p).toMatch(/NUNCA le digas al cliente que llame o escriba/);
+  });
+
   it("teaches how customers really order sauces: bathed, on the side, and by portions", () => {
     const p = buildSystemPrompt();
     expect(p).toMatch(/bañadas/i);

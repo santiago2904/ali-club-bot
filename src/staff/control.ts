@@ -8,16 +8,20 @@ import { WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 export type StaffCommand =
   | { action: "approve" | "reject"; orderNumber: number; reason?: string }
   | { action: "ready"; orderNumber: number }
+  | { action: "delivered"; orderNumber: number }
   | { action: "delivery"; on: boolean };
 
 const RE = /^(aprobar|rechazar)\s+#?(\d+)\s*(.*)$/i;
 const READY_RE = /^listo\s+#?(\d+)$/i;
+const DELIVERED_RE = /^entregad[oa]\s+#?(\d+)$/i;
 const DELIVERY_RE = /^domicilios?\s+(on|off|si|sí|no)$/i;
 
 export function parseStaffCommand(text: string): StaffCommand | null {
   const t = text.trim();
   const ready = READY_RE.exec(t);
   if (ready) return { action: "ready", orderNumber: Number(ready[1]) };
+  const delivered = DELIVERED_RE.exec(t);
+  if (delivered) return { action: "delivered", orderNumber: Number(delivered[1]) };
   const delivery = DELIVERY_RE.exec(t);
   if (delivery) return { action: "delivery", on: /^(on|si|sí)$/i.test(delivery[1]) };
   const m = RE.exec(t);
@@ -67,6 +71,19 @@ export class StaffController {
       return true;
     }
 
+    if (cmd.action === "delivered") {
+      const order = await this.orders.getByNumber(cmd.orderNumber);
+      if (!order) {
+        await this.whatsapp.sendText(reviewedBy, `No encontré el pedido #${cmd.orderNumber}.`);
+      } else if (!(await this.orders.markDelivered(order.id, reviewedBy))) {
+        await this.whatsapp.sendText(reviewedBy, `El pedido #${order.number} no se puede marcar entregado (estado: ${order.status}).`);
+      } else {
+        await this.whatsapp.sendText(order.customerPhone, "¡Tu pedido fue entregado! 🙌 Gracias por pedir en Ali~club. ¡Buen provecho!");
+        await this.whatsapp.sendText(reviewedBy, `📦 Pedido #${order.number} marcado como entregado.`);
+      }
+      return true;
+    }
+
     if (cmd.action === "ready") {
       const order = await this.orders.getByNumber(cmd.orderNumber);
       if (!order) {
@@ -108,7 +125,7 @@ export class StaffController {
         );
         await this.whatsapp.sendText(
           reviewedBy,
-          `✅ Pedido #${order.number} aprobado. RECOGE EN EL LOCAL. Cuando esté, escribe: listo #${order.number}`,
+          `✅ Pedido #${order.number} aprobado. RECOGE EN EL LOCAL. Cuando esté, escribe: listo #${order.number} y al entregarlo: entregado #${order.number}`,
         );
         return true;
       }
