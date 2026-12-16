@@ -5,14 +5,14 @@ import { OrderService } from "../orders/orderService";
 import { WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 import { PROOF_STORAGE, type ProofStorage } from "../storage/proofStorage";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
-import { mapsLink, type Order } from "../domain/order";
+import { isPickup, mapsLink, type Order } from "../domain/order";
 import { RECEIPT_CHECKER, describeReceipt, type ReceiptChecker } from "./receiptChecker";
 import { CLOSED_HOURS_CONTACTS, type ClosedHoursContacts } from "../sessions/closedHoursContacts";
 import { buildSystemPrompt } from "./prompt";
 import { TOOL_DEFS, runTool, type ToolContext } from "./tools";
 import { isOpen, hoursText } from "../config/businessHours";
 import { findProductByRetailerId } from "../config/menu";
-import { quoteDelivery } from "../config/delivery";
+import { isDeliveryEnabled, quoteDelivery } from "../config/delivery";
 import type { CatalogOrderItem } from "../whatsapp/webhook";
 import type { Session } from "../sessions/sessionStore";
 
@@ -172,6 +172,8 @@ export class Orchestrator {
     await this.store.load(phone);
     const session = this.store.get(phone);
     const quote = quoteDelivery({ lat, lng });
+    // A shared location means delivery: drop a previous "pickup" choice.
+    if (isPickup(session.draft)) session.draft.deliveryAddress = undefined;
     let note: string;
     session.draft.deliveryLat = lat;
     session.draft.deliveryLng = lng;
@@ -208,8 +210,20 @@ export class Orchestrator {
   }
 
   private async askNextDeliveryStep(phone: string, session: Session): Promise<void> {
-    if (!session.draft.zone) {
-      await this.whatsapp.sendLocationRequest(phone, "Para calcular el domicilio, compártenos tu ubicación con el botón de abajo 📍");
+    const prev = session.draft.previous;
+    if (!session.draft.zone && prev?.zone && prev.deliveryAddress && (isPickup(prev) || isDeliveryEnabled())) {
+      await this.whatsapp.sendText(
+        phone,
+        isPickup(prev)
+          ? "¿Este también lo *recoges en el local*? Responde *sí*, o comparte tu ubicación 📍 si lo quieres a domicilio."
+          : `¿Te lo enviamos a la misma dirección de antes (*${prev.deliveryAddress}*, domicilio ${cop(prev.deliveryFeeCop)})? Responde *sí*, comparte otra ubicación 📍 o escribe «recojo».`,
+      );
+    } else if (!session.draft.zone && !isDeliveryEnabled()) {
+      await this.whatsapp.sendText(phone, "Hoy no tenemos servicio a domicilio 🙏 pero puedes *pasar a recoger* tu pedido al local. ¿Te lo dejamos para recoger? Si sí, dime tu *nombre*.");
+    } else if (!session.draft.zone) {
+      await this.whatsapp.sendLocationRequest(phone, "Para calcular el domicilio, compártenos tu ubicación con el botón de abajo 📍\nSi prefieres *pasar a recoger* al local, escríbeme «recojo».");
+    } else if (isPickup(session.draft) && !session.draft.customerName) {
+      await this.whatsapp.sendText(phone, "Envíame tu *nombre* para dejar listo el pedido a recoger.");
     } else if (!session.draft.customerName || !session.draft.deliveryAddress) {
       await this.whatsapp.sendText(phone, "Envíame tu *nombre* y la *dirección* con apto/casa y una referencia para el domiciliario.");
     } else {
@@ -251,19 +265,19 @@ export class Orchestrator {
   async handleImage(phone: string, mediaId: string): Promise<void> {
     await this.store.load(phone);
     const session = this.store.get(phone);
-    const orderId = session.lastOrderId;
-    if (!orderId) {
+    // A customer can have several unpaid orders open at once.
+    const recent = await this.orders.recentByPhone(phone);
+    const unpaid = recent.filter((o) => o.status === "awaiting_payment");
+    if (unpaid.length === 0) {
       await this.whatsapp.sendText(
         phone,
-        "Recibimos tu imagen, pero primero necesitamos cerrar el pedido. ¿Qué te gustaría pedir? 🍗",
+        recent.length === 0 && !session.lastOrderId
+          ? "Recibimos tu imagen, pero primero necesitamos cerrar el pedido. ¿Qué te gustaría pedir? 🍗"
+          : "Ya tenemos tu comprobante y está en revisión. Te avisamos apenas lo validemos. 🙌",
       );
       return;
     }
-    const pending = await this.orders.getById(orderId);
-    if (!pending || pending.status !== "awaiting_payment") {
-      await this.whatsapp.sendText(phone, "Ya tenemos tu comprobante y está en revisión. Te avisamos apenas lo validemos. 🙌");
-      return;
-    }
+    let pending = unpaid.find((o) => o.id === session.lastOrderId) ?? unpaid[unpaid.length - 1];
     const { bytes, ext } = await this.whatsapp.downloadMedia(mediaId);
 
     let proofCheck: string | null = null;
@@ -279,6 +293,8 @@ export class Orchestrator {
           return;
         }
         formalReceipt = reading.isPaymentReceipt;
+        // With several unpaid orders, the amount tells which one this payment is for.
+        pending = unpaid.find((o) => o.totalCop === reading.amountCop) ?? pending;
         proofCheck = describeReceipt(reading, pending.totalCop);
       } catch (err) {
         // Reading is a convenience; staff still reviews the image.
@@ -287,8 +303,8 @@ export class Orchestrator {
       }
     }
 
-    const path = await this.storage.save(orderId, bytes, ext);
-    const order = await this.orders.attachProof(orderId, path, proofCheck);
+    const path = await this.storage.save(pending.id, bytes, ext);
+    const order = await this.orders.attachProof(pending.id, path, proofCheck);
     await this.whatsapp.sendText(
       phone,
       formalReceipt
@@ -301,17 +317,18 @@ export class Orchestrator {
   async notifyStaffPendingReview(order: Order): Promise<void> {
     const cop = (n: number) => `$${n.toLocaleString("es-CO")}`;
     const items = order.items.map((i) => `${i.quantity} x ${i.name}`).join(", ");
+    const pickup = isPickup(order);
     const payment =
       order.paymentMethod === "transfer"
         ? `Transferencia. ${order.proofCheck ?? "Revisa el comprobante."}`
-        : "Efectivo contra entrega";
+        : pickup ? "Efectivo al recoger" : "Efectivo contra entrega";
     const params = [
       String(order.number),
       `${order.customerName} (${order.customerPhone})`,
       order.deliveryAddress,
-      mapsLink(order),
+      pickup ? "No aplica (recoge en el local)" : mapsLink(order),
       items,
-      `${cop(order.totalCop)} (domicilio ${cop(order.deliveryFeeCop)})`,
+      pickup ? `${cop(order.totalCop)} (sin domicilio)` : `${cop(order.totalCop)} (domicilio ${cop(order.deliveryFeeCop)})`,
       payment,
     ];
     // One staff member failing (e.g. outside the 24h window) must not block the others.

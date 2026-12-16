@@ -15,6 +15,14 @@ const FEE_BANDS: { maxKm: number; feeCop: number }[] = [
   { maxKm: 5, feeCop: 10000 },
 ];
 
+// Staff switches delivery off for the day ("domicilio off") when there is no courier.
+// lazy: in-memory, resets to ON when the bot restarts; persist it if restarts become common.
+let deliveryEnabled = true;
+export const isDeliveryEnabled = (): boolean => deliveryEnabled;
+export function setDeliveryEnabled(on: boolean): void {
+  deliveryEnabled = on;
+}
+
 export type DeliveryQuote =
   | { covered: true; km: number; feeCop: number }
   | { covered: false; km: number };

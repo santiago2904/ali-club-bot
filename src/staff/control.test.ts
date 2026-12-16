@@ -3,7 +3,8 @@ import { parseStaffCommand, StaffController } from "./control";
 import { OrderService } from "../orders/orderService";
 import { MemoryOrderRepository } from "../orders/memoryOrderRepository";
 import { FakeWhatsAppClient } from "../whatsapp/client";
-import type { OrderDraft } from "../domain/order";
+import { PICKUP_ADDRESS, PICKUP_ZONE, type OrderDraft } from "../domain/order";
+import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 
 function draft(): OrderDraft {
   return {
@@ -54,6 +55,68 @@ describe("StaffController.handle", () => {
   it("returns false for a non-command", async () => {
     const ctrl = new StaffController(new OrderService(new MemoryOrderRepository()), new FakeWhatsAppClient());
     expect(await ctrl.handle("buenas", "cocina")).toBe(false);
+  });
+});
+
+describe("pickup orders and delivery switch", () => {
+  function pickupDraft(): OrderDraft {
+    return { ...draft(), deliveryAddress: PICKUP_ADDRESS, zone: PICKUP_ZONE, deliveryFeeCop: 0 };
+  }
+
+  it("approving a pickup order does not call the courier and tells the customer to wait for the ready notice", async () => {
+    const orders = new OrderService(new MemoryOrderRepository());
+    const wa = new FakeWhatsAppClient();
+    const order = await orders.confirm("57300", pickupDraft(), "cash");
+    const ctrl = new StaffController(orders, wa, { staffChatIds: ["cocina"], courierChatId: "57999", qrImagePath: "/qr.png", allowedSenders: "*", now: () => new Date() });
+    await ctrl.handle(`aprobar #${order.number}`, "cocina");
+    expect(wa.sent.some((m) => m.to === "57999")).toBe(false);
+    const msg = wa.sent.find((m) => m.to === "57300");
+    expect(msg && msg.kind === "text" && msg.text).toContain("te avisamos cuando esté listo");
+  });
+
+  it("listo #N tells the customer the order is ready to pick up", async () => {
+    const orders = new OrderService(new MemoryOrderRepository());
+    const wa = new FakeWhatsAppClient();
+    const order = await orders.confirm("57300", pickupDraft(), "cash");
+    const ctrl = new StaffController(orders, wa);
+    await ctrl.handle(`aprobar #${order.number}`, "cocina");
+    wa.sent.length = 0;
+    expect(await ctrl.handle(`listo #${order.number}`, "cocina")).toBe(true);
+    const msg = wa.sent.find((m) => m.to === "57300");
+    expect(msg && msg.kind === "text" && msg.text).toContain("Ya puedes pasar");
+  });
+
+  it("listo marks the order as ready so the bot can report it", async () => {
+    const repo = new MemoryOrderRepository();
+    const orders = new OrderService(repo);
+    const order = await orders.confirm("57300", pickupDraft(), "cash");
+    const ctrl = new StaffController(orders, new FakeWhatsAppClient());
+    await ctrl.handle(`aprobar #${order.number}`, "cocina");
+    await ctrl.handle(`listo #${order.number}`, "cocina");
+    expect((await repo.findById(order.id))?.status).toBe("ready");
+  });
+
+  it("listo refuses an order that is not approved yet", async () => {
+    const orders = new OrderService(new MemoryOrderRepository());
+    const wa = new FakeWhatsAppClient();
+    const order = await orders.confirm("57300", pickupDraft(), "cash");
+    const ctrl = new StaffController(orders, wa);
+    await ctrl.handle(`listo #${order.number}`, "cocina");
+    expect(wa.sent.some((m) => m.to === "57300")).toBe(false);
+  });
+
+  it("domicilio off / on switches delivery and confirms to staff", async () => {
+    const wa = new FakeWhatsAppClient();
+    const ctrl = new StaffController(new OrderService(new MemoryOrderRepository()), wa);
+    try {
+      expect(await ctrl.handle("domicilio off", "cocina")).toBe(true);
+      expect(isDeliveryEnabled()).toBe(false);
+      expect(await ctrl.handle("Domicilio ON", "cocina")).toBe(true);
+      expect(isDeliveryEnabled()).toBe(true);
+      expect(wa.sent.filter((m) => m.to === "cocina").length).toBe(2);
+    } finally {
+      setDeliveryEnabled(true);
+    }
   });
 });
 

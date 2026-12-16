@@ -4,6 +4,8 @@ import { MemorySessionStore } from "../sessions/sessionStore";
 import { OrderService } from "../orders/orderService";
 import { MemoryOrderRepository } from "../orders/memoryOrderRepository";
 import { FakeWhatsAppClient } from "../whatsapp/client";
+import { isPickup } from "../domain/order";
+import { setDeliveryEnabled } from "../config/delivery";
 
 function ctx(): ToolContext {
   const store = new MemorySessionStore();
@@ -26,6 +28,76 @@ describe("runTool", () => {
     const c = ctx();
     await runTool("request_location", {}, c);
     expect((c.whatsapp as FakeWhatsAppClient).sent.some((m) => m.kind === "location_request")).toBe(true);
+  });
+
+  it("set_pickup lets the customer order without location or address, with no delivery fee", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("set_pickup", {}, c);
+    await runTool("set_customer_details", { name: "Ana" }, c);
+    const { result, confirmedOrderId } = await runTool("confirm_order", { paymentMethod: "cash" }, c);
+    expect(confirmedOrderId).toBeDefined();
+    const order = await c.orders.getById(confirmedOrderId!);
+    expect(order && isPickup(order)).toBe(true);
+    expect(order?.deliveryFeeCop).toBe(0);
+    expect(order?.totalCop).toBe(18000);
+    expect(result).toContain("recoge");
+  });
+
+  it("summarize_order shows pickup instead of a delivery address", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("set_pickup", {}, c);
+    const { result } = await runTool("summarize_order", {}, c);
+    expect(result).toContain("Recoge en el local");
+    expect(result).not.toContain("Domicilio:");
+  });
+
+  it("request_location offers pickup only when delivery is switched off", async () => {
+    const c = ctx();
+    setDeliveryEnabled(false);
+    try {
+      const { result } = await runTool("request_location", {}, c);
+      expect((c.whatsapp as FakeWhatsAppClient).sent.length).toBe(0);
+      expect(result).toContain("no hay servicio a domicilio");
+    } finally {
+      setDeliveryEnabled(true);
+    }
+  });
+
+  it("get_order_status lists every recent order of the customer with a plain status", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("set_pickup", {}, c);
+    await runTool("set_customer_details", { name: "Ana" }, c);
+    await runTool("confirm_order", { paymentMethod: "transfer" }, c);
+    await runTool("add_item", { productId: "taco_mixto", quantity: 2 }, c);
+    await runTool("set_pickup", {}, c);
+    await runTool("set_customer_details", { name: "Ana" }, c);
+    await runTool("confirm_order", { paymentMethod: "cash" }, c);
+    const { result } = await runTool("get_order_status", {}, c);
+    expect(result).toContain("esperando el comprobante");
+    expect(result).toContain("en revisión");
+    expect(result).toContain("Taco mixto");
+  });
+
+  it("get_order_status says so when the customer has no orders", async () => {
+    const { result } = await runTool("get_order_status", {}, ctx());
+    expect(result).toContain("no tiene pedidos");
+  });
+
+  it("keeps the last delivery data after confirming so the next order can reuse it", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);
+    await runTool("set_customer_details", { name: "Ana", address: "Cra 70 # 1-2" }, c);
+    Object.assign(c.session.draft, { zone: "0.8 km", deliveryFeeCop: 4000, deliveryLat: 6.25, deliveryLng: -75.62 });
+    await runTool("confirm_order", { paymentMethod: "cash" }, c);
+    expect(c.session.draft.items).toEqual([]);
+    expect(c.session.draft.zone).toBeUndefined();
+    await runTool("add_item", { productId: "taco_mixto", quantity: 1 }, c);
+    const { result } = await runTool("reuse_last_delivery", {}, c);
+    expect(result).toContain("Cra 70 # 1-2");
+    expect(c.session.draft).toMatchObject({ customerName: "Ana", deliveryAddress: "Cra 70 # 1-2", zone: "0.8 km", deliveryFeeCop: 4000 });
   });
 
   it("confirm_order requires a delivery location quote", async () => {

@@ -30,4 +30,6 @@ export interface OrderRepository {
    */
   transition(id: string, expectedFrom: OrderStatus, to: OrderStatus, reviewedBy: string): Promise<Order | null>;
   findApprovedSince(since: Date): Promise<Order[]>;
+  /** A customer's orders created since `since`, oldest first. */
+  findByPhoneSince(phone: string, since: Date): Promise<Order[]>;
 }

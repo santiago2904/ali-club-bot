@@ -139,6 +139,42 @@ describe("Orchestrator tool failures", () => {
   });
 });
 
+describe("several open orders in one chat", () => {
+  const baseDraft = { customerName: "Ana", deliveryAddress: "Cra 110 # 39B-39", zone: "0.8 km", deliveryFeeCop: 3000, deliveryLat: 6.25, deliveryLng: -75.62 };
+
+  it("attaches the proof to the unpaid order whose total matches the receipt amount", async () => {
+    const repo = new MemoryOrderRepository();
+    const store = new MemorySessionStore();
+    const orders = new OrderService(repo);
+    const whatsapp = new FakeWhatsAppClient();
+    const checker: ReceiptChecker = { read: async () => ({ isPaymentReceipt: true, amountCop: 37000, bank: "Nequi", date: null, reference: null }) };
+    const config: BotConfig = { allowedSenders: "*", staffChatIds: ["staff-1"], qrImagePath: "/qr.png", now: () => new Date(2026, 6, 9, 19, 0) };
+    const orch = new Orchestrator(new ScriptedLlm([]), store, orders, whatsapp, new MemoryProofStorage(), config, checker);
+    const first = await orders.confirm("57300", { ...baseDraft, items: [{ productId: "alitas_16", name: "Combo 16 alitas", quantity: 1, unitPriceCop: 34000 }] }, "transfer");
+    const second = await orders.confirm("57300", { ...baseDraft, items: [{ productId: "taco_mixto", name: "Taco mixto", quantity: 1, unitPriceCop: 15000 }] }, "transfer");
+    const s = store.get("57300");
+    s.lastOrderId = second.id;
+    store.save(s);
+    await orch.handleImage("57300", "media-1");
+    expect((await repo.findById(first.id))?.status).toBe("pending_review");
+    expect((await repo.findById(second.id))?.status).toBe("awaiting_payment");
+  });
+
+  it("offers the previous address when a new cart arrives", async () => {
+    const store = new MemorySessionStore();
+    const whatsapp = new FakeWhatsAppClient();
+    const config: BotConfig = { allowedSenders: "*", staffChatIds: ["staff-1"], qrImagePath: "/qr.png", now: () => new Date(2026, 6, 9, 19, 0) };
+    const orch = new Orchestrator(new ScriptedLlm([]), store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), config);
+    const s = store.get("57300");
+    s.draft.previous = { customerName: "Ana", deliveryAddress: "Cra 110 # 39B-39", zone: "0.8 km", deliveryFeeCop: 3000 };
+    store.save(s);
+    await orch.handleOrder("57300", [{ retailerId: "7qepppebuq", quantity: 1, priceCop: 10000 }]);
+    const last = whatsapp.sent[whatsapp.sent.length - 1];
+    expect(last.kind === "text" && last.text).toContain("Cra 110 # 39B-39");
+    expect(whatsapp.sent.some((m) => m.kind === "location_request")).toBe(false);
+  });
+});
+
 describe("Orchestrator.handleImage with receipt reading", () => {
   async function setup(reading: ReceiptReading) {
     const repo = new MemoryOrderRepository();

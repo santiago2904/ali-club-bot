@@ -73,6 +73,16 @@ export class OrderService {
       .slice(0, limit);
   }
 
+  /** The customer's orders of the current shift (last `hours`), oldest first. */
+  recentByPhone(phone: string, hours = 12): Promise<Order[]> {
+    return this.repo.findByPhoneSince(phone, new Date(Date.now() - hours * 3_600_000));
+  }
+
+  /** Staff says the order is ready. Returns null if it was not in `approved`. */
+  markReady(orderId: string, by: string): Promise<Order | null> {
+    return this.repo.transition(orderId, "approved", "ready", by);
+  }
+
   getByNumber(number: number): Promise<Order | null> {
     return this.repo.findByNumber(number);
   }

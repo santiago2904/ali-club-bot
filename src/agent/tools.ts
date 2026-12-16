@@ -2,7 +2,8 @@ import { getMenu, findProduct } from "../config/menu";
 import type { OrderService } from "../orders/orderService";
 import type { Session, SessionStore } from "../sessions/sessionStore";
 import type { WhatsAppClient } from "../whatsapp/client";
-import { calcSubtotalCop, calcTotalCop, emptyDraft, type PaymentMethod } from "../domain/order";
+import { calcSubtotalCop, calcTotalCop, emptyDraft, isPickup, PICKUP_ADDRESS, PICKUP_ZONE, statusText, type PaymentMethod } from "../domain/order";
+import { isDeliveryEnabled } from "../config/delivery";
 
 export interface ToolContext {
   session: Session;
@@ -23,7 +24,10 @@ export const TOOL_DEFS: ToolDef[] = [
   { name: "request_location", description: "Pide al cliente compartir su ubicación de WhatsApp para calcular el domicilio por distancia.", input_schema: { type: "object", properties: {} } },
   { name: "add_item", description: "Agrega un producto al pedido por su productId.", input_schema: { type: "object", properties: { productId: { type: "string" }, quantity: { type: "integer", minimum: 1 } }, required: ["productId", "quantity"] } },
   { name: "remove_item", description: "Quita un producto del pedido por su productId.", input_schema: { type: "object", properties: { productId: { type: "string" } }, required: ["productId"] } },
-  { name: "set_customer_details", description: "Guarda el nombre del cliente y los detalles para encontrar la casa (dirección, apto/casa, referencias).", input_schema: { type: "object", properties: { name: { type: "string" }, address: { type: "string", description: "Dirección con apto/casa/torre y referencias para el domiciliario." } }, required: ["name", "address"] } },
+  { name: "set_customer_details", description: "Guarda el nombre del cliente y, si es a domicilio, los detalles para encontrar la casa (dirección, apto/casa, referencias). Si recoge en el local, envía solo el nombre.", input_schema: { type: "object", properties: { name: { type: "string" }, address: { type: "string", description: "Dirección con apto/casa/torre y referencias para el domiciliario. Omítela si el cliente recoge en el local." } }, required: ["name"] } },
+  { name: "get_order_status", description: "Devuelve el estado de TODOS los pedidos recientes del cliente (puede tener varios a la vez). Úsala siempre que pregunte cómo va su pedido, si ya viene, o cuánto falta.", input_schema: { type: "object", properties: {} } },
+  { name: "reuse_last_delivery", description: "Usa para el pedido actual el nombre y la dirección/ubicación del pedido anterior del cliente. Solo cuando el cliente confirme que es a la misma dirección.", input_schema: { type: "object", properties: {} } },
+  { name: "set_pickup", description: "El cliente pasa a recoger el pedido al local: no se pide ubicación ni dirección y no se cobra domicilio.", input_schema: { type: "object", properties: {} } },
   { name: "summarize_order", description: "Devuelve el resumen del pedido con totales.", input_schema: { type: "object", properties: {} } },
   { name: "confirm_order", description: "Confirma el pedido con el método de pago (transfer o cash).", input_schema: { type: "object", properties: { paymentMethod: { type: "string", enum: ["transfer", "cash"] } }, required: ["paymentMethod"] } },
   { name: "send_catalog", description: "Envía al cliente el catálogo interactivo de WhatsApp para que arme su carrito.", input_schema: { type: "object", properties: {} } },
@@ -49,6 +53,9 @@ export async function runTool(
     }
 
     case "request_location": {
+      if (!isDeliveryEnabled()) {
+        return { result: "Hoy no hay servicio a domicilio. Ofrece recoger en el local (set_pickup)." };
+      }
       await ctx.whatsapp.sendLocationRequest(
         ctx.session.phone,
         "Para calcular el domicilio, compártenos tu ubicación con el botón de abajo 📍",
@@ -75,12 +82,58 @@ export async function runTool(
 
     case "set_customer_details": {
       draft.customerName = String(input.name);
-      draft.deliveryAddress = String(input.address);
+      if (input.address && !isPickup(draft)) draft.deliveryAddress = String(input.address);
       ctx.store.save(ctx.session);
+      if (isPickup(draft)) return { result: "Datos guardados. El cliente recoge en el local, sin domicilio." };
+      if (!draft.deliveryAddress) return { result: "Nombre guardado. Falta la dirección para el domicilio." };
       return {
         result: draft.zone
           ? `Datos guardados. Domicilio ya calculado (${draft.zone}): ${cop(draft.deliveryFeeCop)}.`
           : "Datos guardados. Falta la ubicación para calcular el domicilio: usa request_location.",
+      };
+    }
+
+    case "get_order_status": {
+      const orders = await ctx.orders.recentByPhone(ctx.session.phone);
+      if (orders.length === 0) return { result: "El cliente no tiene pedidos recientes." };
+      const now = Date.now();
+      const lines = orders.map((o, i) => {
+        const mins = Math.max(0, Math.round((now - o.createdAt.getTime()) / 60_000));
+        const items = o.items.map((it) => `${it.quantity} x ${it.name}`).join(", ");
+        return `Pedido ${i + 1} (hace ${mins} min, ${cop(o.totalCop)}, ${isPickup(o) ? "para recoger" : "a domicilio"}): ${items} — ${statusText(o)}.`;
+      });
+      return {
+        result: [
+          ...lines,
+          "No inventes tiempos de entrega: si pregunta cuánto falta y no lo sabes, dile que le consultas al local.",
+        ].join("\n"),
+      };
+    }
+
+    case "reuse_last_delivery": {
+      const prev = draft.previous;
+      if (!prev?.zone || !prev.deliveryAddress) return { result: "No hay datos de un pedido anterior. Pide ubicación (request_location) o usa set_pickup." };
+      if (!isPickup(prev) && !isDeliveryEnabled()) return { result: "Hoy no hay servicio a domicilio. Ofrece recoger en el local (set_pickup)." };
+      Object.assign(draft, prev);
+      ctx.store.save(ctx.session);
+      return {
+        result: isPickup(draft)
+          ? `Datos del pedido anterior aplicados: ${draft.customerName}, recoge en el local.`
+          : `Datos del pedido anterior aplicados: ${draft.customerName}, ${draft.deliveryAddress}, domicilio ${cop(draft.deliveryFeeCop)}.`,
+      };
+    }
+
+    case "set_pickup": {
+      draft.zone = PICKUP_ZONE;
+      draft.deliveryAddress = PICKUP_ADDRESS;
+      draft.deliveryFeeCop = 0;
+      draft.deliveryLat = undefined;
+      draft.deliveryLng = undefined;
+      ctx.store.save(ctx.session);
+      return {
+        result: draft.customerName
+          ? "Anotado: el cliente recoge en el local, sin costo de domicilio."
+          : "Anotado: el cliente recoge en el local, sin costo de domicilio. Falta el nombre.",
       };
     }
 
@@ -94,10 +147,10 @@ export async function runTool(
           "Resumen del pedido:",
           ...lines,
           `Subtotal: ${cop(subtotal)}`,
-          `Domicilio: ${cop(draft.deliveryFeeCop)}`,
+          ...(isPickup(draft) ? [] : [`Domicilio: ${cop(draft.deliveryFeeCop)}`]),
           `Total: ${cop(total)}`,
           draft.customerName ? `Cliente: ${draft.customerName}` : "Falta nombre",
-          draft.deliveryAddress ? `Dirección: ${draft.deliveryAddress}` : "Falta dirección",
+          isPickup(draft) ? "Entrega: Recoge en el local" : draft.deliveryAddress ? `Dirección: ${draft.deliveryAddress}` : "Falta dirección",
         ].join("\n"),
       };
     }
@@ -107,22 +160,27 @@ export async function runTool(
       if (draft.items.length === 0) missing.push("productos");
       if (!draft.customerName) missing.push("nombre");
       if (!draft.deliveryAddress) missing.push("dirección");
-      if (!draft.zone) missing.push("ubicación con cobertura (request_location)");
+      if (!draft.zone) missing.push("ubicación con cobertura (request_location) o recoger en el local (set_pickup)");
       if (missing.length) return { result: `Falta información: ${missing.join(", ")}.` };
 
       const method = input.paymentMethod as PaymentMethod;
+      const pickup = isPickup(draft);
       const order = await ctx.orders.confirm(ctx.session.phone, draft, method);
-      ctx.session.draft = emptyDraft();
+      // Keep name and delivery data so the customer's next order can reuse them.
+      const { items: _items, previous: _previous, ...customerData } = draft;
+      ctx.session.draft = { ...emptyDraft(), previous: customerData };
       ctx.store.save(ctx.session);
       const total = cop(order.totalCop);
       if (method === "transfer") {
         return {
-          result: `Pedido creado por ${total}. Pago por transferencia: envía el QR (send_qr).`,
+          result: `Pedido creado por ${total}${pickup ? " (el cliente recoge en el local)" : ""}. Pago por transferencia: envía el QR (send_qr).`,
           confirmedOrderId: order.id,
         };
       }
       return {
-        result: `Pedido creado por ${total}. Pago en efectivo contra entrega. Queda pendiente de confirmación del local.`,
+        result: pickup
+          ? `Pedido creado por ${total}. El cliente recoge en el local y paga en efectivo al recoger. Queda pendiente de confirmación del local; dile que le avisan cuando esté listo.`
+          : `Pedido creado por ${total}. Pago en efectivo contra entrega. Queda pendiente de confirmación del local.`,
         confirmedOrderId: order.id,
       };
     }

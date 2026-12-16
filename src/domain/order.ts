@@ -5,6 +5,8 @@ export type OrderStatus =
   | "awaiting_payment"
   | "pending_review"
   | "approved"
+  /** Staff said "listo #N": ready to pick up / leaving with the courier. */
+  | "ready"
   | "rejected";
 
 export interface OrderItem {
@@ -22,6 +24,8 @@ export interface OrderDraft {
   deliveryLat?: number;
   deliveryLng?: number;
   deliveryFeeCop: number;
+  /** Name and delivery data of the customer's previous order, offered for reuse on the next one. */
+  previous?: Omit<OrderDraft, "items" | "previous">;
 }
 
 export interface Order {
@@ -62,6 +66,26 @@ export function mapsLink(order: Pick<Order, "deliveryLat" | "deliveryLng">): str
     : "Sin ubicación compartida";
 }
 
+// lazy: pickup is encoded in zone/address (no schema change); add a `fulfillment` column if reports need it.
+export const PICKUP_ZONE = "Recoge en local";
+export const PICKUP_ADDRESS = "RECOGE EN EL LOCAL";
+
+export function isPickup(o: { zone?: string }): boolean {
+  return o.zone === PICKUP_ZONE;
+}
+
+/** What the customer hears when asking how an order is going. */
+export function statusText(o: Pick<Order, "status" | "zone">): string {
+  switch (o.status) {
+    case "awaiting_payment": return "esperando el comprobante de la transferencia (aún no se prepara)";
+    case "pending_review": return "en revisión del local";
+    case "approved": return "confirmado y en preparación";
+    case "ready": return isPickup(o) ? "listo para recoger en el local" : "listo, saliendo o en camino con el domiciliario";
+    case "rejected": return "no se pudo confirmar";
+    default: return "en proceso";
+  }
+}
+
 export function emptyDraft(): OrderDraft {
   return { items: [], deliveryFeeCop: 0 };
 }
@@ -70,7 +94,8 @@ const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   building: ["awaiting_payment", "pending_review"],
   awaiting_payment: ["pending_review"],
   pending_review: ["approved", "rejected"],
-  approved: [],
+  approved: ["ready"],
+  ready: [],
   rejected: [],
 };
 
