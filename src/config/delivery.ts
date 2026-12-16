@@ -9,10 +9,8 @@ const ROAD_FACTOR = 1.4;
 // distance suggests; staff reviews every order before approving.
 const FEE_BANDS: { maxKm: number; feeCop: number }[] = [
   { maxKm: 1.5, feeCop: 4000 },
+  // Coverage ends at 2.5 km by road (owner's decision, Dec 2026); beyond that the bot offers pickup.
   { maxKm: 2.5, feeCop: 6000 },
-  { maxKm: 3.5, feeCop: 7000 },
-  { maxKm: 4.5, feeCop: 9000 },
-  { maxKm: 5, feeCop: 10000 },
 ];
 
 // Staff switches delivery off for the day ("domicilio off") when there is no courier.

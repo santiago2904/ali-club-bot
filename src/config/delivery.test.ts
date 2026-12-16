@@ -13,9 +13,15 @@ describe("delivery", () => {
   });
 
   it("applies the road factor before picking a band", () => {
-    // ~2.2 km straight line → ~3.1 km by road → $7.000 band
+    // ~1.4 km straight line → ~2.0 km by road → $6.000 band
+    const q = quoteDelivery({ lat: STORE_LOCATION.lat + 0.013, lng: STORE_LOCATION.lng });
+    expect(q).toMatchObject({ covered: true, feeCop: 6000 });
+  });
+
+  it("covers at most 2.5 km by road", () => {
+    // ~2.2 km straight line → ~3.1 km by road: out of coverage
     const q = quoteDelivery({ lat: STORE_LOCATION.lat + 0.02, lng: STORE_LOCATION.lng });
-    expect(q).toMatchObject({ covered: true, feeCop: 7000 });
+    expect(q.covered).toBe(false);
   });
 
   it("rejects addresses beyond the last band", () => {

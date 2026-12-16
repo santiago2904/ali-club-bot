@@ -294,7 +294,9 @@ describe("Orchestrator token savers", () => {
   it("replies to a shared location without the LLM", async () => {
     const { orch, whatsapp } = build(new ScriptedLlm([]));
     await orch.handleLocation("57300", 6.2087, -75.5674); // far away
-    expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("no alcanzamos"))).toBe(true);
+    const reply = whatsapp.sent.find((m) => m.kind === "text");
+    expect(reply && reply.kind === "text" && reply.text).toContain("no tenemos cobertura");
+    expect(reply && reply.kind === "text" && reply.text).toContain("pasar a recoger");
   });
 });
 

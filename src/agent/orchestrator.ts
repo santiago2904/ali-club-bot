@@ -190,7 +190,7 @@ export class Orchestrator {
     // Handled without the LLM: the reply depends only on the quote and what's missing.
     let reply: string;
     if (!quote.covered) {
-      reply = `Uy, qué pena 😔 esa ubicación queda a unos ${quote.km} km y no alcanzamos a llegar hasta allá. Si quieres, compárteme otra ubicación 📍`;
+      reply = `Uy, qué pena 😔 esa ubicación queda a unos ${quote.km} km y hasta allá no tenemos cobertura de domicilio. Si quieres, puedes *pasar a recoger* tu pedido al local: escríbeme «recojo» y lo dejamos listo. O compárteme otra ubicación 📍`;
     } else if (session.draft.items.length === 0) {
       reply = `📍 ¡Sí llegamos! Domicilio: ${cop(quote.feeCop)}. ¿Qué te gustaría pedir?`;
     } else if (!session.draft.customerName || !session.draft.deliveryAddress) {
