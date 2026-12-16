@@ -3,7 +3,9 @@ import { isDeliveryEnabled } from "../config/delivery";
 import { FRIES_SAUCES, WING_SAUCES } from "../config/menu";
 
 const options = (list: string[]) =>
-  list.length ? `Opciones: ${list.join(", ")}.` : "No tienes la lista: pregunta abierto y anota lo que diga el cliente.";
+  list.length
+    ? `Opciones: ${list.join(", ")}. Se pueden combinar varias o pedir todas juntas. Si piden una que no está en la lista, anótala igual y di que el local confirma si la tienen.`
+    : "No tienes la lista: pregunta abierto y anota lo que diga el cliente.";
 
 export function buildSystemPrompt(): string {
   return [
@@ -27,6 +29,7 @@ export function buildSystemPrompt(): string {
     "   - *sin salsa* es una respuesta válida; varias salsas aparte también ('aparte miel mostaza y BBQ hot').",
     "   Ejemplo real -> notes: '8 bañadas en BBQ, 12 sin salsa; aparte: miel mostaza y BBQ hot; papas con rosada'.",
     "   Escribe en notes las cantidades y si es bañada o aparte, con las palabras del cliente; no resumas ni corrijas.",
+    "   No recites la lista completa de salsas a menos que el cliente pregunte cuáles hay.",
     "   NUNCA digas que 'el menú no muestra salsas' ni que no puedes confirmarlas: anótalas y sigue.",
     "   Cualquier otra indicación para cocina ('sin cebolla', 'bien asadas') también va en notes.",
     "3) Saber si es a *domicilio* o si el cliente *pasa a recoger* al local.",

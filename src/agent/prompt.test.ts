@@ -9,6 +9,12 @@ describe("buildSystemPrompt", () => {
     expect(p).toMatch(/herramientas/i);
   });
 
+  it("offers the real sauce lists and allows combining them", () => {
+    const p = buildSystemPrompt();
+    for (const s of ["miel mostaza", "picante", "rosada", "tártara", "piña", "maíz"]) expect(p).toContain(s);
+    expect(p).toMatch(/todas/i);
+  });
+
   it("teaches how customers really order sauces: bathed, on the side, and by portions", () => {
     const p = buildSystemPrompt();
     expect(p).toMatch(/bañadas/i);
