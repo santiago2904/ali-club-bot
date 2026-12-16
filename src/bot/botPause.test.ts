@@ -12,8 +12,12 @@ describe("isBotPaused", () => {
     expect(await isBotPaused("57300", now, human(null))).toBe(false);
   });
 
-  it("stays quiet while a person from the shop wrote in the last 30 minutes", async () => {
-    expect(await isBotPaused("57300", now, human(minutesAgo(10)))).toBe(true);
+  it("stays quiet while a person from the shop wrote in the last 10 minutes", async () => {
+    expect(await isBotPaused("57300", now, human(minutesAgo(4)))).toBe(true);
+  });
+
+  it("takes the chat back 10 minutes after the last human message, so nobody is left unanswered", async () => {
+    expect(await isBotPaused("57300", now, human(minutesAgo(11)))).toBe(false);
   });
 
   it("asks only for replies inside the pause window", async () => {

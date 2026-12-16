@@ -6,8 +6,11 @@
  * lazy: switches live in memory and reset when the bot restarts; persist them if that hurts.
  */
 
-/** How long the bot stays out of a chat after a person from the shop writes in it. */
-export const HUMAN_PAUSE_MS = 30 * 60_000;
+/**
+ * How long the bot stays out of a chat after a person from the shop writes in it.
+ * Short on purpose (owner, Dec 2026): if staff goes quiet, the bot picks the customer back up.
+ */
+export const HUMAN_PAUSE_MS = 10 * 60_000;
 
 let botEnabled = true;
 /** Chats silenced by hand. */
