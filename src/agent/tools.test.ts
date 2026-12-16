@@ -5,6 +5,7 @@ import { OrderService } from "../orders/orderService";
 import { MemoryOrderRepository } from "../orders/memoryOrderRepository";
 import { FakeWhatsAppClient } from "../whatsapp/client";
 import { isPickup, itemLabel } from "../domain/order";
+import { CATALOG_ENABLED } from "../config/menu";
 import { setDeliveryEnabled } from "../config/delivery";
 
 function ctx(): ToolContext {
@@ -236,6 +237,11 @@ describe("runTool", () => {
     Object.assign(c.session.draft, { zone: "0.8 km", deliveryFeeCop: 3000 });
     await runTool("confirm_order", { paymentMethod: "cash" }, c);
     expect(c.session.draft.items).toEqual([]);
+  });
+
+  it("does not offer the WhatsApp catalog to the model while it is switched off", () => {
+    expect(CATALOG_ENABLED).toBe(false);
+    expect(TOOL_DEFS.some((t) => t.name === "send_catalog")).toBe(false);
   });
 
   it("send_catalog sends the interactive catalog", async () => {

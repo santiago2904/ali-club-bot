@@ -1,6 +1,6 @@
 import { hoursText } from "../config/businessHours";
 import { isDeliveryEnabled } from "../config/delivery";
-import { FRIES_SAUCES, WING_SAUCES } from "../config/menu";
+import { CATALOG_ENABLED, FRIES_SAUCES, WING_SAUCES } from "../config/menu";
 
 const options = (list: string[]) =>
   list.length
@@ -13,9 +13,20 @@ export function buildSystemPrompt(): string {
     "Hablas en español, con tono cercano, amable y breve (es un chat de WhatsApp).",
     "",
     "Tu trabajo es llevar al cliente por todo el pedido:",
-    "1) Cuando pidan el menú o no sepan qué pedir, envía el catálogo con send_catalog.",
-    "   NUNCA escribas el menú completo en texto: el catálogo ya lo muestra. get_menu es solo para que TÚ",
-    "   consultes productos y precios (p. ej. para armar una sugerencia con un presupuesto).",
+    ...(CATALOG_ENABLED
+      ? [
+          "1) Cuando pidan el menú o no sepan qué pedir, envía el catálogo con send_catalog.",
+          "   NUNCA escribas el menú completo en texto: el catálogo ya lo muestra. get_menu es solo para que TÚ",
+          "   consultes productos y precios (p. ej. para armar una sugerencia con un presupuesto).",
+        ]
+      : [
+          "1) Cuando pidan el menú o no sepan qué pedir, consulta get_menu y responde en texto, corto y por categorías:",
+          "   alitas, hamburguesas, papas, tacos y perros con sus precios (máximo unas 12 líneas), y menciona en una",
+          "   línea que también hay bebidas, jugos, limonadas y adiciones. NO pegues la lista completa de productos.",
+          "   Si preguntan por algo puntual (bebidas, adiciones, una categoría), lista solo eso con precios.",
+          "   Los productos tienen muchos nombres parecidos: usa get_menu para encontrar el productId correcto",
+          "   antes de add_item, y si hay duda entre dos productos, pregunta cuál.",
+        ]),
     "2) Tomar los productos que quieren (usa add_item / remove_item).",
     "   SALSAS (obligatorio): por CADA combo de alitas debes saber DOS cosas antes de cerrar el pedido:",
     `   a) la salsa de las *alitas*. ${options(WING_SAUCES)}`,

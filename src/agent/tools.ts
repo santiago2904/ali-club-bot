@@ -1,4 +1,4 @@
-import { getMenu, findProduct } from "../config/menu";
+import { CATALOG_ENABLED, getMenu, findProduct } from "../config/menu";
 import type { OrderService } from "../orders/orderService";
 import type { Session, SessionStore } from "../sessions/sessionStore";
 import type { WhatsAppClient } from "../whatsapp/client";
@@ -32,7 +32,7 @@ export interface ToolDef {
   input_schema: object;
 }
 
-export const TOOL_DEFS: ToolDef[] = [
+const ALL_TOOL_DEFS: ToolDef[] = [
   { name: "get_menu", description: "Devuelve el menú con productos y precios.", input_schema: { type: "object", properties: {} } },
   { name: "request_location", description: "Pide al cliente compartir su ubicación de WhatsApp para calcular el domicilio por distancia.", input_schema: { type: "object", properties: {} } },
   { name: "add_item", description: "Agrega un producto al pedido por su productId. En notes van las salsas y cualquier indicación para cocina.", input_schema: { type: "object", properties: { productId: { type: "string" }, quantity: { type: "integer", minimum: 1 }, notes: { type: "string", description: "Salsas e indicaciones para cocina, p. ej. 'alitas en BBQ, papas con rosada', 'sin cebolla'." } }, required: ["productId", "quantity"] } },
@@ -50,6 +50,8 @@ export const TOOL_DEFS: ToolDef[] = [
   { name: "get_best_sellers", description: "Devuelve los productos más pedidos (datos reales de pedidos aprobados en los últimos 30 días).", input_schema: { type: "object", properties: {} } },
   { name: "send_qr", description: "Envía el código QR de pago por transferencia al cliente.", input_schema: { type: "object", properties: {} } },
 ];
+
+export const TOOL_DEFS: ToolDef[] = ALL_TOOL_DEFS.filter((t) => CATALOG_ENABLED || t.name !== "send_catalog");
 
 function cop(n: number): string {
   return `$${n.toLocaleString("es-CO")}`;

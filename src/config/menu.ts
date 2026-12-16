@@ -8,6 +8,10 @@ export interface Product {
 
 // Full product list and prices from the shop's point of sale (owner, 16 Dec 2026).
 // retailerIds (WhatsApp catalog codes) are known for two products only; the rest need the catalog export.
+// The bot does not send the WhatsApp catalog for now (owner, Dec 2026): most catalog codes are unknown,
+// so carts arrived without product names. Carts a customer sends on their own are still accepted.
+export const CATALOG_ENABLED = false;
+
 // Meta requires a product thumbnail on catalog messages (Papa's club).
 export const CATALOG_THUMBNAIL_RETAILER_ID = "grn0mye6y0";
 

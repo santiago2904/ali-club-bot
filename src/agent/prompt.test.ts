@@ -22,6 +22,13 @@ describe("buildSystemPrompt", () => {
     expect(p).toMatch(/NUNCA le digas al cliente que llame o escriba/);
   });
 
+  it("shows the menu as short text instead of the WhatsApp catalog", () => {
+    const p = buildSystemPrompt();
+    expect(p).not.toContain("send_catalog");
+    expect(p).toMatch(/get_menu/);
+    expect(p).toMatch(/por categorías/);
+  });
+
   it("teaches how customers really order sauces: bathed, on the side, and by portions", () => {
     const p = buildSystemPrompt();
     expect(p).toMatch(/bañadas/i);
