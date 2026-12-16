@@ -29,6 +29,13 @@ describe("buildSystemPrompt", () => {
     expect(p).toMatch(/por categorías/);
   });
 
+  it("lists the fixed-fee sectors", () => {
+    const p = buildSystemPrompt();
+    expect(p).toContain("set_delivery_zone");
+    expect(p).toContain("Belencito Corazón");
+    expect(p).toContain("Rancho Lata");
+  });
+
   it("teaches how customers really order sauces: bathed, on the side, and by portions", () => {
     const p = buildSystemPrompt();
     expect(p).toMatch(/bañadas/i);

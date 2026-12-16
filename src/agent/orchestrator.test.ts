@@ -175,6 +175,41 @@ describe("several open orders in one chat", () => {
   });
 });
 
+describe("one reply per turn", () => {
+  it("does not send the model's text from a round that goes on to use tools", async () => {
+    const store = new MemorySessionStore();
+    const whatsapp = new FakeWhatsAppClient();
+    const config: BotConfig = { allowedSenders: "*", staffChatIds: ["staff-1"], qrImagePath: "/qr.png", now: () => new Date(2026, 6, 9, 19, 0) };
+    const llm = new ScriptedLlm([
+      { text: "Listo, un taco. ¿En qué barrio estás?", toolUses: [{ id: "1", name: "add_item", input: { productId: "taco_mixto", quantity: 1 } }], stopReason: "tool_use" },
+      { text: "Ya quedó el taco. ¿En qué barrio estás?", toolUses: [], stopReason: "end" },
+    ]);
+    const orch = new Orchestrator(llm, store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), config);
+    store.get("57300").history.push({ role: "user", content: "hola" }, { role: "assistant", content: "¡Hola!" });
+    await orch.handleText("57300", "un taco mixto");
+    expect(whatsapp.sent.filter((m) => m.kind === "text").map((m) => m.kind === "text" && m.text)).toEqual(["Ya quedó el taco. ¿En qué barrio estás?"]);
+  });
+});
+
+describe("fixed-fee sectors", () => {
+  it("keeps the sector's fixed fee when the customer also shares a location", async () => {
+    const store = new MemorySessionStore();
+    const whatsapp = new FakeWhatsAppClient();
+    const config: BotConfig = { allowedSenders: "*", staffChatIds: ["staff-1"], qrImagePath: "/qr.png", now: () => new Date(2026, 6, 9, 19, 0) };
+    const orch = new Orchestrator(new ScriptedLlm([]), store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), config);
+    const s = store.get("57300");
+    Object.assign(s.draft, { zone: "Sector Belencito Corazón", deliveryFeeCop: 9000 });
+    store.save(s);
+    await orch.handleLocation("57300", 6.2087, -75.5674); // far by distance
+    const draft = store.get("57300").draft;
+    expect(draft.deliveryFeeCop).toBe(9000);
+    expect(draft.zone).toBe("Sector Belencito Corazón");
+    expect(draft.deliveryLat).toBe(6.2087);
+    const reply = whatsapp.sent.find((m) => m.kind === "text");
+    expect(reply && reply.kind === "text" && reply.text).toContain("$9.000");
+  });
+});
+
 describe("Orchestrator.handleImage with receipt reading", () => {
   async function setup(reading: ReceiptReading) {
     const repo = new MemoryOrderRepository();

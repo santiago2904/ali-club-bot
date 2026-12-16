@@ -181,6 +181,26 @@ describe("runTool", () => {
     expect(result).toContain("escalate_to_staff");
   });
 
+  it("set_delivery_zone applies the fixed fee of a known sector, with no location needed", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "taco_mixto", quantity: 1 }, c);
+    const { result } = await runTool("set_delivery_zone", { zone: "Belencito Corazón" }, c);
+    expect(result).toContain("$9.000");
+    await runTool("set_customer_details", { name: "Ana", address: "Cra 1 # 2-3, Belencito Corazón" }, c);
+    const { confirmedOrderId } = await runTool("confirm_order", { paymentMethod: "cash" }, c);
+    const order = await c.orders.getById(confirmedOrderId!);
+    expect(order?.deliveryFeeCop).toBe(9000);
+    expect(order?.zone).toBe("Sector Belencito Corazón");
+    expect(order?.totalCop).toBe(24000);
+  });
+
+  it("set_delivery_zone rejects a sector that has no fixed fee", async () => {
+    const c = ctx();
+    const { result } = await runTool("set_delivery_zone", { zone: "Laureles" }, c);
+    expect(c.session.draft.zone).toBeUndefined();
+    expect(result).toContain("request_location");
+  });
+
   it("confirm_order requires a delivery location quote", async () => {
     const c = ctx();
     await runTool("add_item", { productId: "alitas_8", quantity: 1, notes: "BBQ, papas con rosada" }, c);

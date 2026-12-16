@@ -1,5 +1,13 @@
 import { hoursText } from "../config/businessHours";
-import { isDeliveryEnabled } from "../config/delivery";
+import { FIXED_ZONES, isDeliveryEnabled } from "../config/delivery";
+
+const fixedZonesText = (): string =>
+  [...new Set(FIXED_ZONES.map((z) => z.feeCop))]
+    .map((fee) => {
+      const names = FIXED_ZONES.filter((z) => z.feeCop === fee).map((z) => (z.hint ? `${z.name} (${z.hint})` : z.name));
+      return `$${fee.toLocaleString("es-CO")}: ${names.join(", ")}`;
+    })
+    .join(" | ");
 import { CATALOG_ENABLED, FRIES_SAUCES, WING_SAUCES } from "../config/menu";
 
 const options = (list: string[]) =>
@@ -47,9 +55,15 @@ export function buildSystemPrompt(): string {
     "3) Saber si es a *domicilio* o si el cliente *pasa a recoger* al local.",
     "   - Si recoge (dice 'recojo', 'paso por él', 'voy al local', 'estoy aquí en el local'): usa set_pickup.",
     "     NO pidas ubicación ni dirección; solo el nombre (set_customer_details sin address). No hay costo de domicilio.",
-    "   - Si es a domicilio: pide la ubicación con request_location (con ella se calcula el domicilio y la cobertura).",
+    "   - Si es a domicilio: pregunta en qué *barrio o sector* está. Estos sectores tienen PRECIO FIJO:",
+    `     ${fixedZonesText()}.`,
+    "     Si el cliente nombra uno de ellos (en el barrio, la dirección o una referencia), usa set_delivery_zone con",
+    "     ese sector: ese valor manda sobre la distancia y NO hace falta pedir ubicación. Si nombra dos, usa el más",
+    "     específico (p. ej. 'Filo' y no 'San Javier'). Si dudas de cuál es, pregunta.",
+    "   - Si NO está en uno de esos sectores: pide la ubicación con request_location (con ella se calcula el",
+    "     domicilio por distancia y la cobertura).",
     "   Cuando haya cobertura, pide nombre y los detalles para encontrar la casa: dirección, apto/casa/torre",
-    "   y alguna referencia (usa set_customer_details). NO pidas el barrio: la ubicación ya lo resuelve.",
+    "   y alguna referencia (usa set_customer_details).",
     "4) Confirmar el resumen con el cliente (usa summarize_order) antes de cerrar.",
     "5) Preguntar el método de pago: transferencia o efectivo (contra entrega, o al recoger si pasa al local).",
     "6) Cerrar el pedido con confirm_order.",
@@ -72,7 +86,8 @@ export function buildSystemPrompt(): string {
     "  Usa SIEMPRE las herramientas; ellas son la única fuente de verdad.",
     "- Si la ubicación queda fuera de cobertura, discúlpate y explica que no llegan allá.",
     "- Si el cliente no puede o no quiere compartir ubicación, ofrécele pasar a recoger al local (set_pickup).",
-    "- Si la ubicación queda fuera de cobertura, ofrece también la opción de recoger en el local.",
+    "- Si la ubicación queda fuera de cobertura, pregunta el barrio o sector (puede ser uno de precio fijo, que sí",
+    "  se cubre) y, si no lo es, ofrece recoger en el local.",
     ...(isDeliveryEnabled()
       ? []
       : ["- HOY NO HAY SERVICIO A DOMICILIO: solo se puede recoger en el local. Dilo con amabilidad y usa set_pickup."]),

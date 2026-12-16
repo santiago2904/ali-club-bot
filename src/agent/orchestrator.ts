@@ -12,7 +12,7 @@ import { buildSystemPrompt } from "./prompt";
 import { TOOL_DEFS, runTool, type ToolContext } from "./tools";
 import { isOpen, hoursText } from "../config/businessHours";
 import { findProductByRetailerId } from "../config/menu";
-import { isDeliveryEnabled, quoteDelivery } from "../config/delivery";
+import { isDeliveryEnabled, isFixedZone, quoteDelivery } from "../config/delivery";
 import type { CatalogOrderItem } from "../whatsapp/webhook";
 import type { Session } from "../sessions/sessionStore";
 
@@ -95,6 +95,11 @@ export class Orchestrator {
 
       // The interactive message already says it all: don't also send the model's text.
       if (res.toolUses.some((t) => SELF_EXPLANATORY_TOOLS.has(t.name))) res = { ...res, text: "" };
+      // Mid-turn chatter: the model speaks again once it has the tool results, so sending this too
+      // would give the customer two near-identical messages. Terminal tools end the turn, so keep theirs.
+      if (res.stopReason === "tool_use" && res.toolUses.length > 0 && !res.toolUses.some((t) => TERMINAL_TOOLS.has(t.name))) {
+        res = { ...res, text: "" };
+      }
 
       if (res.text.trim()) {
         await this.whatsapp.sendText(phone, res.text);
@@ -178,6 +183,17 @@ export class Orchestrator {
     let note: string;
     session.draft.deliveryLat = lat;
     session.draft.deliveryLng = lng;
+    if (isFixedZone(session.draft.zone)) {
+      // The sector's fixed fee wins; the pin only helps the courier find the place.
+      const fee = session.draft.deliveryFeeCop;
+      const reply =
+        !session.draft.customerName || !session.draft.deliveryAddress
+          ? `📍 ¡Listo, ubicación recibida! Domicilio: ${cop(fee)}.\nAhora envíame tu *nombre* y la *dirección* con apto/casa y una referencia para el domiciliario.`
+          : `📍 ¡Listo, ubicación recibida! Domicilio: ${cop(fee)}. ¿Pagas por *transferencia* o en *efectivo* contra entrega?`;
+      this.appendExchange(session, `[Ubicación compartida] se mantiene el precio fijo del sector (${session.draft.zone}): ${cop(fee)}.`, reply);
+      await this.whatsapp.sendText(phone, reply);
+      return [reply];
+    }
     if (quote.covered) {
       session.draft.zone = `${quote.km} km`;
       session.draft.deliveryFeeCop = quote.feeCop;
@@ -190,7 +206,7 @@ export class Orchestrator {
     // Handled without the LLM: the reply depends only on the quote and what's missing.
     let reply: string;
     if (!quote.covered) {
-      reply = `Uy, qué pena 😔 esa ubicación queda a unos ${quote.km} km y hasta allá no tenemos cobertura de domicilio. Si quieres, puedes *pasar a recoger* tu pedido al local: escríbeme «recojo» y lo dejamos listo. O compárteme otra ubicación 📍`;
+      reply = `Uy, qué pena 😔 esa ubicación queda a unos ${quote.km} km y hasta allá no tenemos cobertura de domicilio. Dime en qué *barrio o sector* estás, por si es uno de los que sí cubrimos. Si no, puedes *pasar a recoger* tu pedido al local: escríbeme «recojo» y lo dejamos listo.`;
     } else if (session.draft.items.length === 0) {
       reply = `📍 ¡Sí llegamos! Domicilio: ${cop(quote.feeCop)}. ¿Qué te gustaría pedir?`;
     } else if (!session.draft.customerName || !session.draft.deliveryAddress) {

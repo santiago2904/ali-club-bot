@@ -21,6 +21,43 @@ export function setDeliveryEnabled(on: boolean): void {
   deliveryEnabled = on;
 }
 
+// Sectors with a fixed fee (owner, 16 Dec 2026): stairs and hills make the distance rule wrong there.
+// A fixed sector wins over the distance quote, and is covered even beyond the distance limit.
+export const FIXED_ZONES: { name: string; feeCop: number; hint?: string }[] = [
+  { name: "Filo", feeCop: 4000 },
+  { name: "Cancha del 1, 2 y 3", feeCop: 4000 },
+  { name: "Reversadero del 1, 2 y 3", feeCop: 4000 },
+  { name: "Rancho Lata", feeCop: 4000 },
+  { name: "La Cuadra", feeCop: 4000 },
+  { name: "Salón Rojo", feeCop: 4000 },
+  { name: "Salado", feeCop: 6000 },
+  { name: "San Michel", feeCop: 6000 },
+  { name: "Nariño", feeCop: 6000 },
+  { name: "Pantalla de Agua", feeCop: 6000 },
+  { name: "Plan del Che", feeCop: 7000, hint: "también le dicen Plan del Chef" },
+  { name: "Viaducto", feeCop: 7000, hint: "principio o final" },
+  { name: "4 Esquinas", feeCop: 7000 },
+  { name: "Pedro J", feeCop: 7000 },
+  { name: "Altos de San Juan", feeCop: 7000 },
+  { name: "Tierra Paraíso", feeCop: 7000 },
+  { name: "San Javier", feeCop: 7000 },
+  { name: "Socorro", feeCop: 7000 },
+  { name: "Santa Mónica", feeCop: 7000 },
+  { name: "Belencito Corazón", feeCop: 9000 },
+];
+
+const FIXED_ZONE_PREFIX = "Sector ";
+
+export function fixedZoneFee(name: string): number | undefined {
+  return FIXED_ZONES.find((z) => z.name === name)?.feeCop;
+}
+
+export const fixedZoneLabel = (name: string): string => `${FIXED_ZONE_PREFIX}${name}`;
+
+export function isFixedZone(zone?: string): boolean {
+  return Boolean(zone?.startsWith(FIXED_ZONE_PREFIX));
+}
+
 export type DeliveryQuote =
   | { covered: true; km: number; feeCop: number }
   | { covered: false; km: number };

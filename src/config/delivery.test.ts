@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { haversineKm, quoteDelivery, STORE_LOCATION } from "./delivery";
+import { FIXED_ZONES, fixedZoneFee, haversineKm, quoteDelivery, STORE_LOCATION } from "./delivery";
 
 describe("delivery", () => {
   it("haversineKm is ~1.11 km per 0.01° of latitude", () => {
@@ -22,6 +22,15 @@ describe("delivery", () => {
     // ~2.2 km straight line → ~3.1 km by road: out of coverage
     const q = quoteDelivery({ lat: STORE_LOCATION.lat + 0.02, lng: STORE_LOCATION.lng });
     expect(q.covered).toBe(false);
+  });
+
+  it("knows the sectors with a fixed fee", () => {
+    expect(fixedZoneFee("Filo")).toBe(4000);
+    expect(fixedZoneFee("Belencito Corazón")).toBe(9000);
+    expect(fixedZoneFee("Salado")).toBe(6000);
+    expect(fixedZoneFee("Santa Mónica")).toBe(7000);
+    expect(fixedZoneFee("Laureles")).toBeUndefined();
+    expect(FIXED_ZONES.length).toBe(20);
   });
 
   it("rejects addresses beyond the last band", () => {
