@@ -267,16 +267,18 @@ export class Orchestrator {
     const { bytes, ext } = await this.whatsapp.downloadMedia(mediaId);
 
     let proofCheck: string | null = null;
+    let formalReceipt = true;
     if (this.receipts) {
       try {
-        const reading = await this.receipts.read(bytes, ext);
-        if (!reading.isPaymentReceipt) {
+        const reading = await this.receipts.read(bytes, ext, pending.totalCop);
+        if (!reading.isPaymentReceipt && !reading.showsPayment) {
           await this.whatsapp.sendText(
             phone,
-            "Mmm, esa imagen no parece un comprobante de pago 🤔 Envíanos la captura de la transferencia, por favor.",
+            "Mmm, esa imagen no parece un comprobante de pago 🤔 Envíanos la captura de la transferencia. Si el banco no te generó comprobante, sirve la captura de *Movimientos* donde se vea el pago.",
           );
           return;
         }
+        formalReceipt = reading.isPaymentReceipt;
         proofCheck = describeReceipt(reading, pending.totalCop);
       } catch (err) {
         // Reading is a convenience; staff still reviews the image.
@@ -289,7 +291,9 @@ export class Orchestrator {
     const order = await this.orders.attachProof(orderId, path, proofCheck);
     await this.whatsapp.sendText(
       phone,
-      "¡Gracias! Recibimos tu comprobante. Tu pago queda *en revisión* y te confirmamos apenas lo validemos. 🙌",
+      formalReceipt
+        ? "¡Gracias! Recibimos tu comprobante. Tu pago queda *en revisión* y te confirmamos apenas lo validemos. 🙌"
+        : "¡Gracias! Recibimos tu captura. Como no es el comprobante, el local verifica el pago directo en el banco. Queda *en revisión* y te confirmamos apenas lo validemos. 🙌",
     );
     await this.notifyStaffPendingReview(order);
   }

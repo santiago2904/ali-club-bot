@@ -152,7 +152,7 @@ export async function runTool(
       await ctx.whatsapp.sendImage(
         ctx.session.phone,
         ctx.qrImagePath,
-        `${head}Escanea este QR para pagar por transferencia y envíanos la foto del comprobante.`,
+        `${head}Escanea este QR para pagar por transferencia y envíanos la foto del comprobante.\n\n⚠️ Recuerda: solo empezamos a preparar tu pedido cuando confirmemos la transferencia.`,
       );
       return { result: "QR de pago enviado al cliente." };
     }

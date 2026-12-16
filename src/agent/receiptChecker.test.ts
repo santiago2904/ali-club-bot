@@ -20,6 +20,12 @@ describe("describeReceipt", () => {
     expect(s).toContain("⚠️");
   });
 
+  it("warns staff when the image is a movements screenshot, not a formal receipt", () => {
+    const s = describeReceipt({ ...base, isPaymentReceipt: false, showsPayment: true, amountCop: 37000 }, 37000);
+    expect(s).toContain("No es un comprobante formal");
+    expect(s).toContain("Verifica en el banco");
+  });
+
   it("always reminds staff to verify in the bank", () => {
     expect(describeReceipt({ ...base, amountCop: 37000 }, 37000)).toContain("Verifica en el banco");
   });

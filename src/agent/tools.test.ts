@@ -69,6 +69,14 @@ describe("runTool", () => {
     expect(wa.sent.some((m) => m.kind === "image" && m.imagePath === "/qr.png")).toBe(true);
   });
 
+  it("send_qr reminds the customer the order only starts once the transfer is confirmed", async () => {
+    const c = ctx();
+    await runTool("send_qr", {}, c);
+    const wa = c.whatsapp as FakeWhatsAppClient;
+    const img = wa.sent.find((m) => m.kind === "image");
+    expect(img && img.kind === "image" && img.caption).toContain("solo empezamos a preparar tu pedido cuando confirmemos la transferencia");
+  });
+
   it("confirm_order resets the draft so a second order does not reuse confirmed items", async () => {
     const c = ctx();
     await runTool("add_item", { productId: "alitas_8", quantity: 1 }, c);

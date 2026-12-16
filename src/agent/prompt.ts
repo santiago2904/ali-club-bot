@@ -25,6 +25,8 @@ export function buildSystemPrompt(): string {
     "- Si el cliente no puede compartir ubicación, dile que el local le confirmará el valor del domicilio.",
     "- TÚ NUNCA confirmas que un pago fue recibido; eso lo aprueba una persona del local.",
     "  Cuando llegue el comprobante, agradece y di que queda en revisión.",
+    "- Si el cliente dice que el banco no le generó comprobante, pídele la captura de *Movimientos* de su banco",
+    "  donde se vea el pago; esa imagen también sirve y el local la verifica.",
     `- Horario: ${hoursText()} Fuera de horario, informa y no tomes pedidos.`,
     "- Si llega un mensaje que empieza por [Pedido desde el catálogo], esos productos YA están en el pedido:",
     "  no los vuelvas a agregar; confírmalos y sigue con los datos de entrega.",

@@ -4,6 +4,8 @@ export const RECEIPT_CHECKER = Symbol("ReceiptChecker");
 
 export interface ReceiptReading {
   isPaymentReceipt: boolean;
+  /** Not a formal receipt, but a bank screen where the payment is visible (e.g. the movements list). */
+  showsPayment?: boolean;
   amountCop: number | null;
   bank: string | null;
   date: string | null;
@@ -12,7 +14,7 @@ export interface ReceiptReading {
 
 /** Reads a payment screenshot. Only informs staff — it never approves a payment. */
 export interface ReceiptChecker {
-  read(image: Buffer, ext: string): Promise<ReceiptReading>;
+  read(image: Buffer, ext: string, expectedCop?: number): Promise<ReceiptReading>;
 }
 
 export function describeReceipt(r: ReceiptReading, expectedTotalCop: number): string {
@@ -23,7 +25,9 @@ export function describeReceipt(r: ReceiptReading, expectedTotalCop: number): st
   if (r.reference) parts.push(`ref ${r.reference}`);
   const amountOk = r.amountCop === expectedTotalCop;
   const flag = amountOk ? "✅ monto coincide" : `⚠️ el pedido es ${cop(expectedTotalCop)}`;
-  return `Comprobante leído: ${parts.join(", ")} (${flag}). Verifica en el banco antes de aprobar.`;
+  // Banks sometimes fail to issue the receipt; the movements list is weaker evidence.
+  const head = r.isPaymentReceipt ? "Comprobante leído" : "⚠️ No es un comprobante formal (captura de movimientos)";
+  return `${head}: ${parts.join(", ")} (${flag}). Verifica en el banco antes de aprobar.`;
 }
 
 /** The model sometimes writes placeholders like "UNKNOWN" instead of null. */
@@ -44,7 +48,11 @@ export class AnthropicReceiptChecker implements ReceiptChecker {
     this.client = new Anthropic({ apiKey, timeout: 30_000, maxRetries: 2 });
   }
 
-  async read(image: Buffer, ext: string): Promise<ReceiptReading> {
+  async read(image: Buffer, ext: string, expectedCop?: number): Promise<ReceiptReading> {
+    // A movements list shows several payments: point the model at ours, without letting it invent the amount.
+    const hint = expectedCop != null
+      ? ` El pago que buscamos es a "Ali Club" por $${expectedCop.toLocaleString("es-CO")}. Si la imagen muestra varios movimientos, reporta el que sea a Ali Club (o, si no hay nombre, el de monto más cercano). Reporta el monto EXACTO que aparece en la imagen, aunque no coincida.`
+      : "";
     // `as any`: the installed SDK (0.32) predates output_config typings.
     const res: any = await this.client.messages.create({
       model: this.model,
@@ -58,19 +66,20 @@ export class AnthropicReceiptChecker implements ReceiptChecker {
           type: "object",
           properties: {
             is_payment_receipt: { type: "boolean", description: "true solo si es una captura/comprobante de transferencia o pago bancario (Bancolombia, Nequi, Daviplata, Bre-B, etc.)." },
+            shows_payment: { type: "boolean", description: "true si NO es un comprobante formal pero es una pantalla del banco donde se ve un pago o movimiento concreto con su monto (p. ej. la lista de Movimientos). false si no se ve ningún pago con monto (p. ej. una pantalla de 'verifica si tu pago fue exitoso')." },
             amount_cop: { type: ["integer", "null"], description: "Monto transferido en pesos, sin decimales." },
             bank: { type: ["string", "null"] },
             date: { type: ["string", "null"], description: "Fecha y hora tal como aparecen." },
             reference: { type: ["string", "null"], description: "Número de comprobante o referencia." },
           },
-          required: ["is_payment_receipt", "amount_cop", "bank", "date", "reference"],
+          required: ["is_payment_receipt", "shows_payment", "amount_cop", "bank", "date", "reference"],
         },
       }],
       messages: [{
         role: "user",
         content: [
           { type: "image", source: { type: "base64", media_type: MEDIA_TYPES[ext.toLowerCase()] ?? "image/jpeg", data: image.toString("base64") } },
-          { type: "text", text: "¿Esta imagen es un comprobante de pago? Extrae los datos si lo es." },
+          { type: "text", text: "¿Esta imagen es un comprobante de pago, o una pantalla del banco donde se ve el pago? Extrae sus datos si los hay." + hint },
         ],
       }],
     } as any);
@@ -78,6 +87,7 @@ export class AnthropicReceiptChecker implements ReceiptChecker {
     const input = (block?.type === "tool_use" ? block.input : {}) as any;
     return {
       isPaymentReceipt: Boolean(input.is_payment_receipt),
+      showsPayment: Boolean(input.shows_payment),
       amountCop: typeof input.amount_cop === "number" ? input.amount_cop : null,
       bank: cleanField(input.bank),
       date: cleanField(input.date),

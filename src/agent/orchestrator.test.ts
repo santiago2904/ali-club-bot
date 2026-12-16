@@ -169,6 +169,20 @@ describe("Orchestrator.handleImage with receipt reading", () => {
     expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("no parece un comprobante"))).toBe(true);
   });
 
+  it("accepts a bank movements screenshot when the bank gave no formal receipt", async () => {
+    const { repo, whatsapp, order } = await setup({ isPaymentReceipt: false, showsPayment: true, amountCop: 37000, bank: "Bancolombia", date: "16 DIC 2026", reference: null });
+    const updated = await repo.findById(order.id);
+    expect(updated?.status).toBe("pending_review");
+    expect(updated?.proofCheck).toContain("No es un comprobante formal");
+    expect(whatsapp.sent.some((m) => m.kind === "text" && m.to === "57300" && m.text.includes("en revisión"))).toBe(true);
+    expect(whatsapp.sent.some((m) => m.to === "staff-1")).toBe(true);
+  });
+
+  it("tells the customer a movements screenshot also works when the image shows no payment", async () => {
+    const { whatsapp } = await setup({ isPaymentReceipt: false, showsPayment: false, amountCop: null, bank: null, date: null, reference: null });
+    expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("Movimientos"))).toBe(true);
+  });
+
   it("stores the reading and sends the staff template with map link and buttons", async () => {
     const { repo, whatsapp, order } = await setup({ isPaymentReceipt: true, amountCop: 30000, bank: "Nequi", date: null, reference: null });
     const updated = await repo.findById(order.id);
