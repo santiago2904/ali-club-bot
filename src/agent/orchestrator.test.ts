@@ -262,6 +262,17 @@ describe("lessons from the first night open", () => {
     expect(JSON.stringify(store.get("57300").history)).toContain("El total serian 44.000");
   });
 
+  it("a test number can try the bot while the shop is closed", async () => {
+    const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
+    const llm = new ScriptedLlm([{ text: "¿Qué te antojas?", toolUses: [], stopReason: "end" }]);
+    const orch = new Orchestrator(llm, store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), { ...cfg(closed), testSenders: ["57300"] });
+    await orch.handleText("57300", "Hola");
+    expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("estamos cerrados"))).toBe(false);
+    expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("¿Qué te antojas?"))).toBe(true);
+    await orch.handleText("57301", "Hola");
+    expect(whatsapp.sent.some((m) => m.to === "57301" && m.kind === "text" && m.text.includes("estamos cerrados"))).toBe(true);
+  });
+
   it("says 'estamos cerrados' once, not on every message", async () => {
     const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
     const orch = new Orchestrator(new ScriptedLlm([]), store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), cfg(closed));

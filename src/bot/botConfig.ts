@@ -7,5 +7,7 @@ export interface BotConfig {
   courierChatId?: string;
   qrImagePath: string;
   allowedSenders: "*" | string[];
+  /** Numbers that can try the bot outside business hours (testing). */
+  testSenders?: string[];
   now: () => Date;
 }

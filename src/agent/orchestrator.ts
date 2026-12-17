@@ -54,6 +54,11 @@ export class Orchestrator {
     @Optional() @Inject(CLOSED_HOURS_CONTACTS) private closedContacts?: ClosedHoursContacts,
   ) {}
 
+  /** Test numbers can try the bot at any hour. */
+  private isOpenFor(phone: string): boolean {
+    return isOpen(this.config.now()) || Boolean(this.config.testSenders?.includes(phone));
+  }
+
   private lastClosedNotice = new Map<string, number>();
 
   /** What staff typed to this customer since the bot last spoke, so the bot does not contradict them. */
@@ -73,7 +78,7 @@ export class Orchestrator {
 
   async handleText(phone: string, text: string, profileName?: string): Promise<string[]> {
     let closedNote = "";
-    if (!isOpen(this.config.now())) {
+    if (!this.isOpenFor(phone)) {
       // Someone still waiting for an order must not hear "estamos cerrados".
       const waiting = (await this.orders.recentByPhone(phone)).some((o) => ACTIVE_STATUSES.includes(o.status));
       if (!waiting) {
@@ -195,7 +200,7 @@ export class Orchestrator {
 
   /** Cart sent from the WhatsApp catalog: add items to the draft, then let the agent continue. */
   async handleOrder(phone: string, items: CatalogOrderItem[]): Promise<string[]> {
-    if (!isOpen(this.config.now())) return this.handleText(phone, "");
+    if (!this.isOpenFor(phone)) return this.handleText(phone, "");
 
     await this.store.load(phone);
     const session = this.store.get(phone);
@@ -220,7 +225,7 @@ export class Orchestrator {
 
   /** Location shared by the customer: quote delivery by distance, then let the agent continue. */
   async handleLocation(phone: string, lat: number, lng: number): Promise<string[]> {
-    if (!isOpen(this.config.now())) return this.handleText(phone, "");
+    if (!this.isOpenFor(phone)) return this.handleText(phone, "");
 
     await this.store.load(phone);
     const session = this.store.get(phone);
@@ -325,7 +330,7 @@ export class Orchestrator {
 
   /** Voice note: use Kapso's transcript as if the customer had typed it. */
   async handleAudio(phone: string, messageId: string, profileName?: string): Promise<string[]> {
-    if (!isOpen(this.config.now())) return this.handleText(phone, "", profileName);
+    if (!this.isOpenFor(phone)) return this.handleText(phone, "", profileName);
     const transcript = await this.whatsapp.getTranscript(messageId);
     if (!transcript) {
       const msg = "No pude escuchar bien tu audio 🙉 ¿Me lo escribes, porfa?";

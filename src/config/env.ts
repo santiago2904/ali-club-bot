@@ -17,6 +17,11 @@ const schema = z.object({
   QR_IMAGE_PATH: z.string().min(1),
   PORT: z.coerce.number().int().positive(),
   KAPSO_WEBHOOK_SECRET: z.string().min(1),
+  // Comma-separated numbers that may try the bot outside business hours (testing). Optional.
+  TEST_SENDERS: z
+    .string()
+    .optional()
+    .transform((v) => (v ?? "").split(",").map((n) => n.trim()).filter(Boolean)),
   // Comma-separated customer numbers the bot may answer, or "*" for everyone.
   ALLOWED_SENDERS: z
     .string()
