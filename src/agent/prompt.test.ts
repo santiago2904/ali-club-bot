@@ -46,7 +46,7 @@ describe("buildSystemPrompt", () => {
   it("can tell the customer where the shop is", () => {
     const p = buildSystemPrompt();
     expect(p).toContain("20 de Julio");
-    expect(p).toContain("https://maps.google.com/?q=6.2514348,-75.621668");
+    expect(p).toContain("https://maps.app.goo.gl/fa5jJp7zReqm4swb8");
   });
 
   it("teaches how customers really order sauces: bathed, on the side, and by portions", () => {
