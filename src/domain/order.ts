@@ -36,7 +36,9 @@ export interface OrderDraft {
   deliveryLng?: number;
   deliveryFeeCop: number;
   /** Name and delivery data of the customer's previous order, offered for reuse on the next one. */
-  previous?: Omit<OrderDraft, "items" | "previous">;
+  previous?: Omit<OrderDraft, "items" | "previous" | "lastCartId">;
+  /** Message id of the last catalog cart added, so a redelivered webhook does not add it twice. */
+  lastCartId?: string;
 }
 
 export interface Order {

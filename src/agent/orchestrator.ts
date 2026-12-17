@@ -201,11 +201,14 @@ export class Orchestrator {
   }
 
   /** Cart sent from the WhatsApp catalog: add items to the draft, then let the agent continue. */
-  async handleOrder(phone: string, items: CatalogOrderItem[]): Promise<string[]> {
+  async handleOrder(phone: string, items: CatalogOrderItem[], messageId?: string): Promise<string[]> {
     if (!this.isOpenFor(phone)) return this.handleText(phone, "");
 
     await this.store.load(phone);
     const session = this.store.get(phone);
+    // Kapso redelivers a webhook when the bot restarts mid-request; the in-memory dedupe does not survive that.
+    if (messageId && session.draft.lastCartId === messageId) return [];
+    if (messageId) session.draft.lastCartId = messageId;
     const lines: string[] = [];
     for (const item of items) {
       const product = findProductByRetailerId(item.retailerId);

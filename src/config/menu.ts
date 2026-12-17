@@ -9,10 +9,9 @@ export interface Product {
 // Full product list and prices from the shop's point of sale (owner, 16 Dec 2026).
 // Left out on purpose: breakfasts, lunches, trays, calentado, soup, rice and the claro/guarapo glasses
 // are a different business line, not sold through this bot.
-// retailerIds (WhatsApp catalog codes) are known for two products only; the rest need the catalog export.
 // The bot sends the WhatsApp catalog when asked for the menu (owner's choice, 17 Dec 2026).
-// Most catalog codes are still unknown, so a cart can arrive with unnamed products: the bot asks the
-// customer which product each one is (see the prompt) until the codes are mapped here.
+// The 10 catalog products are mapped by retailerId (from a full cart the owner sent, 17 Dec 2026).
+// A product added to the catalog later arrives unnamed; the bot then asks the customer which one it is.
 export const CATALOG_ENABLED = true;
 
 // Meta requires a product thumbnail on catalog messages (Papa's club).
@@ -29,17 +28,17 @@ const MENU: Product[] = [
   { id: "alitas_16", name: "Combo 16 alitas con papas a la francesa", priceCop: 34000 },
   { id: "alitas_20", name: "Combo 20 alitas con papas a la francesa", priceCop: 42000 },
   { id: "alitas_30", name: "Combo 30 alitas con papas a la francesa", priceCop: 62000 },
-  { id: "hamburguesa_artesanal_doble", name: "Hamburguesa artesanal doble", priceCop: 21000 },
-  { id: "hamburguesa_artesanal_sencilla", name: "Hamburguesa artesanal sencilla", priceCop: 15000 },
+  { id: "hamburguesa_artesanal_doble", name: "Hamburguesa artesanal doble", priceCop: 21000, retailerId: "8s3viyp0e0" },
+  { id: "hamburguesa_artesanal_sencilla", name: "Hamburguesa artesanal sencilla", priceCop: 15000, retailerId: "d25rxq8jst" },
   { id: "hamburguesa_quesuda_artesanal", name: "Hamburguesa quesuda artesanal", priceCop: 18000 },
-  { id: "hamburguesa_quesuda_doble", name: "Hamburguesa quesuda especial", priceCop: 21000 },
-  { id: "hamburguesa_quesuda_sencilla", name: "Hamburguesa quesuda sencilla", priceCop: 15000 },
+  { id: "hamburguesa_quesuda_doble", name: "Hamburguesa quesuda doble", priceCop: 21000, retailerId: "wcgflg9pfz" },
+  { id: "hamburguesa_quesuda_sencilla", name: "Hamburguesa quesuda sencilla", priceCop: 15000, retailerId: "reuwl3erdh" },
   { id: "papas_callejera", name: "Papa's callejera", priceCop: 19000, retailerId: "o2flq0e4t8" },
   { id: "papas_club", name: "Papa's club", priceCop: 25000, retailerId: "grn0mye6y0" },
-  { id: "papas_gourmet", name: "Papa's gourmet", priceCop: 21000 },
-  { id: "taco_mixto", name: "Taco mixto", priceCop: 15000 },
-  { id: "taco_paisa", name: "Taco paisa", priceCop: 14000 },
-  { id: "taco_ranchero", name: "Taco ranchero", priceCop: 14000 },
+  { id: "papas_gourmet", name: "Papa's gourmet", priceCop: 21000, retailerId: "ii49gvfsu4" },
+  { id: "taco_mixto", name: "Taco mixto", priceCop: 15000, retailerId: "0mwnyt11js" },
+  { id: "taco_paisa", name: "Taco paisa", priceCop: 14000, retailerId: "ky3nzoz0ug" },
+  { id: "taco_ranchero", name: "Taco ranchero", priceCop: 14000, retailerId: "6d55uvqhzl" },
   { id: "acqua", name: "Acqua", priceCop: 3000 },
   { id: "adicion_de_yuca", name: "Adicion de yuca", priceCop: 4000 },
   { id: "adicion_papa_vapor", name: "Adicion papa vapor", priceCop: 4000 },

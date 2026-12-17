@@ -238,7 +238,7 @@ export async function runTool(
       const pickup = isPickup(draft);
       const order = await ctx.orders.confirm(ctx.session.phone, draft, method);
       // Keep name and delivery data so the customer's next order can reuse them.
-      const { items: _items, previous: _previous, ...customerData } = draft;
+      const { items: _items, previous: _previous, lastCartId: _lastCartId, ...customerData } = draft;
       ctx.session.draft = { ...emptyDraft(), previous: customerData };
       ctx.store.save(ctx.session);
       const total = cop(order.totalCop);

@@ -291,6 +291,27 @@ describe("lessons from the first night open", () => {
     expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("¿pasas a recoger?"))).toBe(true);
   });
 
+  it("names every product of a catalog cart and ignores the same cart delivered twice", async () => {
+    const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
+    const orch = new Orchestrator(new ScriptedLlm([]), store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), cfg(open));
+    const cart = [
+      { retailerId: "wcgflg9pfz", quantity: 1, priceCop: 21000 }, { retailerId: "reuwl3erdh", quantity: 1, priceCop: 15000 },
+      { retailerId: "8s3viyp0e0", quantity: 1, priceCop: 21000 }, { retailerId: "d25rxq8jst", quantity: 1, priceCop: 15000 },
+      { retailerId: "ii49gvfsu4", quantity: 1, priceCop: 21000 }, { retailerId: "o2flq0e4t8", quantity: 1, priceCop: 19000 },
+      { retailerId: "grn0mye6y0", quantity: 1, priceCop: 25000 }, { retailerId: "6d55uvqhzl", quantity: 1, priceCop: 14000 },
+      { retailerId: "0mwnyt11js", quantity: 1, priceCop: 15000 }, { retailerId: "ky3nzoz0ug", quantity: 1, priceCop: 14000 },
+    ];
+    await orch.handleOrder("57300", cart, "wamid.cart-1");
+    await orch.handleOrder("57300", cart, "wamid.cart-1"); // webhook retry after a restart
+    const items = store.get("57300").draft.items;
+    expect(items.map((i) => i.name)).toEqual([
+      "Hamburguesa quesuda doble", "Hamburguesa quesuda sencilla", "Hamburguesa artesanal doble", "Hamburguesa artesanal sencilla",
+      "Papa's gourmet", "Papa's callejera", "Papa's club", "Taco ranchero", "Taco mixto", "Taco paisa",
+    ]);
+    expect(items.every((i) => i.quantity === 1)).toBe(true);
+    expect(whatsapp.sent.filter((m) => m.kind === "text" && m.text.includes("¡Recibido!"))).toHaveLength(1);
+  });
+
   it("says 'estamos cerrados' once, not on every message", async () => {
     const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
     const orch = new Orchestrator(new ScriptedLlm([]), store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), cfg(closed));
