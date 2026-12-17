@@ -259,9 +259,9 @@ describe("runTool", () => {
     expect(c.session.draft.items).toEqual([]);
   });
 
-  it("does not offer the WhatsApp catalog to the model while it is switched off", () => {
-    expect(CATALOG_ENABLED).toBe(false);
-    expect(TOOL_DEFS.some((t) => t.name === "send_catalog")).toBe(false);
+  it("offers the WhatsApp catalog to the model", () => {
+    expect(CATALOG_ENABLED).toBe(true);
+    expect(TOOL_DEFS.some((t) => t.name === "send_catalog")).toBe(true);
   });
 
   it("send_catalog sends the interactive catalog", async () => {

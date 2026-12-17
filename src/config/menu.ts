@@ -10,9 +10,10 @@ export interface Product {
 // Left out on purpose: breakfasts, lunches, trays, calentado, soup, rice and the claro/guarapo glasses
 // are a different business line, not sold through this bot.
 // retailerIds (WhatsApp catalog codes) are known for two products only; the rest need the catalog export.
-// The bot does not send the WhatsApp catalog for now (owner, Dec 2026): most catalog codes are unknown,
-// so carts arrived without product names. Carts a customer sends on their own are still accepted.
-export const CATALOG_ENABLED = false;
+// The bot sends the WhatsApp catalog when asked for the menu (owner's choice, 17 Dec 2026).
+// Most catalog codes are still unknown, so a cart can arrive with unnamed products: the bot asks the
+// customer which product each one is (see the prompt) until the codes are mapped here.
+export const CATALOG_ENABLED = true;
 
 // Meta requires a product thumbnail on catalog messages (Papa's club).
 export const CATALOG_THUMBNAIL_RETAILER_ID = "grn0mye6y0";
@@ -33,7 +34,7 @@ const MENU: Product[] = [
   { id: "hamburguesa_quesuda_artesanal", name: "Hamburguesa quesuda artesanal", priceCop: 18000 },
   { id: "hamburguesa_quesuda_doble", name: "Hamburguesa quesuda especial", priceCop: 21000 },
   { id: "hamburguesa_quesuda_sencilla", name: "Hamburguesa quesuda sencilla", priceCop: 15000 },
-  { id: "papas_callejera", name: "Papa's callejera", priceCop: 19000 },
+  { id: "papas_callejera", name: "Papa's callejera", priceCop: 19000, retailerId: "o2flq0e4t8" },
   { id: "papas_club", name: "Papa's club", priceCop: 25000, retailerId: "grn0mye6y0" },
   { id: "papas_gourmet", name: "Papa's gourmet", priceCop: 21000 },
   { id: "taco_mixto", name: "Taco mixto", priceCop: 15000 },

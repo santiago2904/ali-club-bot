@@ -22,11 +22,11 @@ describe("buildSystemPrompt", () => {
     expect(p).toMatch(/NUNCA le digas al cliente que llame o escriba/);
   });
 
-  it("shows the menu as short text instead of the WhatsApp catalog", () => {
+  it("sends the WhatsApp catalog for the menu and asks about cart products it cannot name", () => {
     const p = buildSystemPrompt();
-    expect(p).not.toContain("send_catalog");
+    expect(p).toContain("send_catalog");
     expect(p).toMatch(/get_menu/);
-    expect(p).toMatch(/por categorías/);
+    expect(p).toMatch(/Producto del catálogo/);
   });
 
   it("lists the fixed-fee sectors", () => {

@@ -25,9 +25,14 @@ export function buildSystemPrompt(now: Date = new Date()): string {
     "Tu trabajo es llevar al cliente por todo el pedido:",
     ...(CATALOG_ENABLED
       ? [
-          "1) Cuando pidan el menú o no sepan qué pedir, envía el catálogo con send_catalog.",
-          "   NUNCA escribas el menú completo en texto: el catálogo ya lo muestra. get_menu es solo para que TÚ",
-          "   consultes productos y precios (p. ej. para armar una sugerencia con un presupuesto).",
+          "1) Cuando pidan el menú o la carta, o no sepan qué pedir, envía el catálogo con send_catalog.",
+          "   NO escribas el menú completo en texto: el catálogo ya lo muestra. get_menu es para que TÚ consultes",
+          "   productos y precios: úsalo para responder preguntas puntuales (precio de algo, bebidas, adiciones,",
+          "   picadas de carne llanera) en texto corto, y para encontrar el productId correcto antes de add_item;",
+          "   si hay duda entre dos productos parecidos, pregunta cuál.",
+          "   Si en el pedido aparece un producto llamado 'Producto del catálogo ...' (llegó del carrito sin nombre),",
+          "   NO lo confirmes así: dile al cliente el precio de ese producto y pregúntale cuál es; luego quítalo con",
+          "   remove_item (usa su productId) y agrégalo con add_item por su productId real, con la misma cantidad.",
         ]
       : [
           "1) Cuando pidan el menú o no sepan qué pedir, consulta get_menu y responde en texto, corto y por categorías:",
