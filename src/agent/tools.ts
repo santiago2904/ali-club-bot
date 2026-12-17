@@ -62,7 +62,7 @@ export async function runTool(
   name: string,
   input: any,
   ctx: ToolContext,
-): Promise<{ result: string; confirmedOrderId?: string }> {
+): Promise<{ result: string; confirmedOrderId?: string; silent?: boolean }> {
   const draft = ctx.session.draft;
 
   switch (name) {
@@ -73,7 +73,8 @@ export async function runTool(
 
     case "request_location": {
       if (!isDeliveryEnabled()) {
-        return { result: "Hoy no hay servicio a domicilio. Ofrece recoger en el local (set_pickup)." };
+        // Nothing was sent to the customer: the turn must go on so the model can answer.
+        return { result: "Hoy no hay servicio a domicilio. NO se envió nada al cliente: dile que hoy no hay domicilio y ofrece recoger en el local (set_pickup).", silent: true };
       }
       await ctx.whatsapp.sendLocationRequest(
         ctx.session.phone,
@@ -261,7 +262,7 @@ export async function runTool(
         return { result: "Catálogo enviado. No repitas el menú en texto." };
       } catch (err) {
         console.error("send_catalog failed:", (err as Error).message);
-        return { result: "No se pudo enviar el catálogo. Muestra el menú en texto con get_menu." };
+        return { result: "No se pudo enviar el catálogo. Muestra el menú en texto con get_menu.", silent: true };
       }
     }
 

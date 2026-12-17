@@ -166,8 +166,10 @@ export class Orchestrator {
         let result: string;
         let confirmedOrderId: string | undefined;
         try {
-          ({ result, confirmedOrderId } = await runTool(tu.name, tu.input, ctx));
-          if (TERMINAL_TOOLS.has(tu.name)) terminalSent = true;
+          let silent: boolean | undefined;
+          ({ result, confirmedOrderId, silent } = await runTool(tu.name, tu.input, ctx));
+          // A terminal tool ends the turn only if it really messaged the customer.
+          if (TERMINAL_TOOLS.has(tu.name) && !silent) terminalSent = true;
         } catch (err) {
           // Never leave the customer hanging: report the failure to the model so it can recover.
           console.error(`Tool ${tu.name} failed:`, (err as Error).message);

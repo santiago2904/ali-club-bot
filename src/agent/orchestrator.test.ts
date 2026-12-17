@@ -1,3 +1,4 @@
+import { setDeliveryEnabled } from "../config/delivery";
 import { describe, it, expect } from "vitest";
 import { Orchestrator, greetingName } from "./orchestrator";
 import { MemorySessionStore } from "../sessions/sessionStore";
@@ -271,6 +272,23 @@ describe("lessons from the first night open", () => {
     expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("¿Qué te antojas?"))).toBe(true);
     await orch.handleText("57301", "Hola");
     expect(whatsapp.sent.some((m) => m.to === "57301" && m.kind === "text" && m.text.includes("estamos cerrados"))).toBe(true);
+  });
+
+  it("keeps talking when it asks for the location but delivery is off (the request is never sent)", async () => {
+    const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
+    const llm = new ScriptedLlm([
+      { text: "", toolUses: [{ id: "1", name: "add_item", input: { productId: "alitas_30", quantity: 2, notes: "BBQ, papas con rosada" } }, { id: "2", name: "request_location", input: {} }], stopReason: "tool_use" },
+      { text: "Anotados los dos combos. Hoy no hay domicilio, ¿pasas a recoger?", toolUses: [], stopReason: "end" },
+    ]);
+    const orch = new Orchestrator(llm, store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), cfg(open));
+    store.get("57300").history.push({ role: "user", content: "hola" }, { role: "assistant", content: "¡Hola!" });
+    setDeliveryEnabled(false);
+    try {
+      await orch.handleText("57300", "dos combos de 30 en BBQ, me puedes marcar 📍");
+    } finally {
+      setDeliveryEnabled(true);
+    }
+    expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("¿pasas a recoger?"))).toBe(true);
   });
 
   it("says 'estamos cerrados' once, not on every message", async () => {
