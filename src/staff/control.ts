@@ -108,7 +108,7 @@ export class StaffController {
     if (cmd.action === "status") {
       const now = this.config?.now() ?? new Date();
       const resume = deliveryResumeText(now);
-      const courier = effectiveCourier(this.config?.courierChatId);
+      const courier = effectiveCourier(this.config?.courierChatId, now);
       await this.whatsapp.sendText(
         reviewedBy,
         [
@@ -129,11 +129,11 @@ export class StaffController {
         );
         return true;
       }
-      setCourier(cmd.phone);
+      setCourier(cmd.phone, this.config?.now() ?? new Date());
       await this.whatsapp.sendText(
         reviewedBy,
         cmd.phone
-          ? `👤 Domiciliario de hoy: +${cmd.phone}. Revisa que el número esté bien: le llegarán los pedidos a domicilio que se aprueben, con los datos del cliente.`
+          ? `👤 Domiciliario de hoy: +${cmd.phone} (hasta la medianoche). Revisa que el número esté bien: le llegarán los pedidos a domicilio que se aprueben, con los datos del cliente.`
           : "👤 Sin domiciliario asignado: los pedidos aprobados no le avisan a nadie. Para asignar: domiciliario <número>",
       );
       return true;
@@ -223,7 +223,7 @@ export class StaffController {
         order.customerPhone,
         `¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗 Pronto llega a ${order.deliveryAddress}.`,
       );
-      const courier = effectiveCourier(this.config?.courierChatId);
+      const courier = effectiveCourier(this.config?.courierChatId, this.config?.now() ?? new Date());
       const courierNotified = await this.notifyCourier(order);
       const courierNote = courierNotified
         ? " Ya se le avisó al domiciliario."
@@ -243,7 +243,7 @@ export class StaffController {
   }
 
   private async notifyCourier(order: Order): Promise<boolean> {
-    const courier = effectiveCourier(this.config?.courierChatId);
+    const courier = effectiveCourier(this.config?.courierChatId, this.config?.now() ?? new Date());
     if (!courier) return false;
     const cop = (n: number) => `$${n.toLocaleString("es-CO")}`;
     const charge =

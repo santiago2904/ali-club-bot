@@ -71,7 +71,7 @@ export class WebhookController {
               await this.staff.handle(msg.text, msg.from);
               return;
             }
-          } else if (msg.from === effectiveCourier(this.config.courierChatId) && msg.kind === "text") {
+          } else if (msg.from === effectiveCourier(this.config.courierChatId, this.config.now()) && msg.kind === "text") {
             // The courier can only report a delivery.
             if (parseStaffCommand(msg.text)?.action === "delivered") {
               await this.staff.handle(msg.text, msg.from);

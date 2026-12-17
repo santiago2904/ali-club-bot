@@ -10,6 +10,8 @@ export interface RuntimeSettings {
   botEnabled: boolean;
   /** undefined = the configured courier, null = nobody today, string = today's courier. */
   courier?: string | null;
+  /** Epoch ms (next midnight) when today's courier stops being the courier. */
+  courierUntil?: number | null;
 }
 
 const defaults = (): RuntimeSettings => ({ deliveryEnabled: true, deliveryResumeAt: null, botEnabled: true });
@@ -38,6 +40,7 @@ export function hydrateSettings(raw: unknown): void {
   if (typeof r.deliveryResumeAt === "number") next.deliveryResumeAt = r.deliveryResumeAt;
   if (typeof r.botEnabled === "boolean") next.botEnabled = r.botEnabled;
   if (typeof r.courier === "string" || r.courier === null) next.courier = r.courier;
+  if (typeof r.courierUntil === "number") next.courierUntil = r.courierUntil;
   state = next;
 }
 
@@ -73,11 +76,16 @@ export function setBot(on: boolean): void {
   update({ botEnabled: on });
 }
 
-export function setCourier(phone: string | null): void {
-  update({ courier: phone });
+/** Today's courier is only today's: the assignment ends at midnight (owner, Dec 2026). */
+export function setCourier(phone: string | null, now: Date = new Date()): void {
+  const midnight = new Date(now);
+  midnight.setHours(24, 0, 0, 0);
+  update({ courier: phone, courierUntil: phone ? midnight.getTime() : null });
 }
 
-export function effectiveCourier(configured?: string): string | undefined {
+export function effectiveCourier(configured?: string, now: Date = new Date()): string | undefined {
   if (state.courier === undefined) return configured;
+  // Expired: nobody, rather than yesterday's courier or a stale default.
+  if (state.courier && state.courierUntil && now.getTime() >= state.courierUntil) return undefined;
   return state.courier ?? undefined;
 }

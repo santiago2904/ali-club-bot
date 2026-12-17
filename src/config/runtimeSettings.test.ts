@@ -36,6 +36,19 @@ describe("runtime settings", () => {
     expect(effectiveCourier("57111")).toBeUndefined();
   });
 
+  it("the courier of the day expires at midnight, leaving nobody assigned", () => {
+    setCourier("573001234567", at(18));
+    expect(effectiveCourier("57111", at(23, 59))).toBe("573001234567");
+    expect(effectiveCourier("57111", new Date(2026, 11, 17, 0, 0))).toBeUndefined();
+    expect(effectiveCourier("57111", new Date(2026, 11, 17, 17, 0))).toBeUndefined();
+  });
+
+  it("a courier assigned after midnight lasts until the next midnight", () => {
+    setCourier("573001234567", new Date(2026, 11, 17, 0, 30));
+    expect(effectiveCourier(undefined, new Date(2026, 11, 17, 23, 0))).toBe("573001234567");
+    expect(effectiveCourier(undefined, new Date(2026, 11, 18, 0, 0))).toBeUndefined();
+  });
+
   it("tells the persistence hook about every change and restores from a snapshot", () => {
     const saved: unknown[] = [];
     onSettingsChange((s) => saved.push(s));
