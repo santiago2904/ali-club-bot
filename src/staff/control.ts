@@ -121,11 +121,19 @@ export class StaffController {
     }
 
     if (cmd.action === "courier") {
+      // The courier gets the customer's name, phone and address: a mistyped number would leak them.
+      if (cmd.phone && !/^573\d{9}$/.test(cmd.phone)) {
+        await this.whatsapp.sendText(
+          reviewedBy,
+          `⚠️ +${cmd.phone} no parece un celular colombiano (10 dígitos que empiezan por 3). No cambié el domiciliario. Ejemplo: domiciliario 3001234567`,
+        );
+        return true;
+      }
       setCourier(cmd.phone);
       await this.whatsapp.sendText(
         reviewedBy,
         cmd.phone
-          ? `👤 Domiciliario de hoy: +${cmd.phone}. Le llegarán los pedidos a domicilio que se aprueben.`
+          ? `👤 Domiciliario de hoy: +${cmd.phone}. Revisa que el número esté bien: le llegarán los pedidos a domicilio que se aprueben, con los datos del cliente.`
           : "👤 Sin domiciliario asignado: los pedidos aprobados no le avisan a nadie. Para asignar: domiciliario <número>",
       );
       return true;
@@ -215,11 +223,14 @@ export class StaffController {
         order.customerPhone,
         `¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗 Pronto llega a ${order.deliveryAddress}.`,
       );
+      const courier = effectiveCourier(this.config?.courierChatId);
       const courierNotified = await this.notifyCourier(order);
-      await this.whatsapp.sendText(
-        reviewedBy,
-        `✅ Pedido #${order.number} aprobado.${courierNotified ? " Ya se le avisó al domiciliario." : ""}`,
-      );
+      const courierNote = courierNotified
+        ? " Ya se le avisó al domiciliario."
+        : courier
+          ? ` ⚠️ NO se pudo avisar al domiciliario (+${courier}). Avísale tú y revisa el número con: estado`
+          : " No hay domiciliario asignado (domiciliario <número>).";
+      await this.whatsapp.sendText(reviewedBy, `✅ Pedido #${order.number} aprobado.${courierNote}`);
     } else {
       const reason = cmd.reason ? ` Motivo: ${cmd.reason}.` : "";
       await this.whatsapp.sendText(

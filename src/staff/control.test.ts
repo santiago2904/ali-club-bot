@@ -179,6 +179,31 @@ describe("courier of the day and delivery hours", () => {
     resetSettings();
   });
 
+  it("rejects a courier number that is not a Colombian mobile, and keeps the previous one", async () => {
+    resetSettings();
+    const wa = new FakeWhatsAppClient();
+    const ctrl = new StaffController(new OrderService(new MemoryOrderRepository()), wa, { staffChatIds: ["cocina"], courierChatId: "573009998877", qrImagePath: "/qr.png", allowedSenders: "*", now: () => new Date() });
+    await ctrl.handle("domiciliario 30012345", "cocina");
+    const msg = wa.sent.find((m) => m.to === "cocina");
+    expect(msg && msg.kind === "text" && msg.text).toContain("no parece un celular");
+    await ctrl.handle("estado", "cocina");
+    expect(wa.sent.some((m) => m.kind === "text" && m.text.includes("+573009998877"))).toBe(true);
+    resetSettings();
+  });
+
+  it("warns staff when the courier could not be notified", async () => {
+    resetSettings();
+    const orders = new OrderService(new MemoryOrderRepository());
+    const wa = new FakeWhatsAppClient();
+    wa.sendTemplate = async () => { throw new Error("not a WhatsApp number"); };
+    const ctrl = new StaffController(orders, wa, { staffChatIds: ["cocina"], courierChatId: "573009998877", qrImagePath: "/qr.png", allowedSenders: "*", now: () => new Date() });
+    const order = await orders.confirm("57300", draft(), "cash");
+    await ctrl.handle(`aprobar #${order.number}`, "cocina");
+    const msg = wa.sent.filter((m) => m.to === "cocina").pop();
+    expect(msg && msg.kind === "text" && msg.text).toContain("NO se pudo avisar al domiciliario");
+    resetSettings();
+  });
+
   it("domicilio off hasta 10pm switches delivery off and says when it returns", async () => {
     resetSettings();
     const wa = new FakeWhatsAppClient();
