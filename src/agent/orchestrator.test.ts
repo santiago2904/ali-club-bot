@@ -191,6 +191,87 @@ describe("one reply per turn", () => {
   });
 });
 
+describe("lessons from the first night open", () => {
+  const cfg = (now: Date): BotConfig => ({ allowedSenders: "*", staffChatIds: ["staff-1"], qrImagePath: "/qr.png", now: () => now });
+  const open = new Date(2026, 11, 16, 19, 0);
+  const closed = new Date(2026, 11, 16, 23, 15);
+  const draftBase = { customerName: "Ana", deliveryAddress: "Cra 110 # 39B-39", zone: "0.8 km", deliveryFeeCop: 4000 };
+  const item = [{ productId: "taco_mixto", name: "Taco mixto", quantity: 1, unitPriceCop: 15000 }];
+
+  it("still answers when the model's last round has no text (uses what it said before the tool call)", async () => {
+    const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
+    const llm = new ScriptedLlm([
+      { text: "Anotadas las salsas. ¿Me compartes tu ubicación?", toolUses: [{ id: "1", name: "add_item", input: { productId: "taco_mixto", quantity: 1 } }], stopReason: "tool_use" },
+      { text: "", toolUses: [], stopReason: "end" },
+    ]);
+    const orch = new Orchestrator(llm, store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), cfg(open));
+    store.get("57300").history.push({ role: "user", content: "hola" }, { role: "assistant", content: "¡Hola!" });
+    await orch.handleText("57300", "un taco");
+    expect(whatsapp.sent.filter((m) => m.kind === "text").map((m) => m.kind === "text" && m.text)).toEqual(["Anotadas las salsas. ¿Me compartes tu ubicación?"]);
+  });
+
+  it("a product photo goes to the model as a description instead of being treated as a payment proof", async () => {
+    const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
+    const llm = new ScriptedLlm([{ text: "¿Quieres las Papa's club ($25.000)?", toolUses: [], stopReason: "end" }]);
+    const checker: ReceiptChecker = { read: async () => ({ isPaymentReceipt: false, showsPayment: false, amountCop: null, bank: null, date: null, reference: null, description: "Foto de unas papas con queso y tocineta del catálogo" }) };
+    const orch = new Orchestrator(llm, store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), cfg(open), checker);
+    store.get("57300").history.push({ role: "user", content: "hola" }, { role: "assistant", content: "¡Hola!" });
+    await orch.handleImage("57300", "media-1");
+    expect(JSON.stringify(store.get("57300").history)).toContain("Foto de unas papas con queso y tocineta");
+    expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("Papa's club"))).toBe(true);
+    expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("primero necesitamos cerrar el pedido"))).toBe(false);
+  });
+
+  it("a payment proof for an order that is already approved reaches staff, and the bot remembers it", async () => {
+    const repo = new MemoryOrderRepository(); const orders = new OrderService(repo);
+    const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
+    const checker: ReceiptChecker = { read: async () => ({ isPaymentReceipt: true, amountCop: 19000, bank: "Bancolombia", date: null, reference: null }) };
+    const orch = new Orchestrator(new ScriptedLlm([]), store, orders, whatsapp, new MemoryProofStorage(), cfg(open), checker);
+    const order = await orders.confirm("57300", { ...draftBase, items: item }, "cash");
+    await orders.review(order.id, "approved", "cocina");
+    await orch.handleImage("57300", "media-1");
+    const alert = whatsapp.sent.find((m) => m.to === "staff-1" && m.kind === "template" && m.name === "bot_necesita_ayuda");
+    expect(alert && alert.kind === "template" && alert.bodyParams[1]).toContain(`#${order.number}`);
+    expect(whatsapp.sent.some((m) => m.to === "57300" && m.kind === "text" && m.text.includes("se lo pasamos al equipo"))).toBe(true);
+    expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("Ya tenemos tu comprobante"))).toBe(false);
+    expect(JSON.stringify(store.get("57300").history)).toContain("comprobante");
+  });
+
+  it("after closing, a customer with an order in progress is attended instead of getting 'estamos cerrados'", async () => {
+    const repo = new MemoryOrderRepository(); const orders = new OrderService(repo);
+    const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
+    const llm = new ScriptedLlm([{ text: "Ya avisé al equipo, te responden por aquí.", toolUses: [], stopReason: "end" }]);
+    const orch = new Orchestrator(llm, store, orders, whatsapp, new MemoryProofStorage(), cfg(closed));
+    const order = await orders.confirm("57300", { ...draftBase, items: item }, "cash");
+    await orders.review(order.id, "approved", "cocina");
+    await orch.handleText("57300", "Aún tarda mucho?");
+    expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("estamos cerrados"))).toBe(false);
+    expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("Ya avisé al equipo"))).toBe(true);
+    expect(JSON.stringify(store.get("57300").history)).toContain("ya cerró");
+  });
+
+  it("knows what a person from the shop told the customer while the bot was quiet", async () => {
+    const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
+    const llm = new ScriptedLlm([{ text: "Claro, tu pedido quedó en $44.000.", toolUses: [], stopReason: "end" }]);
+    const orch = new Orchestrator(llm, store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), cfg(open));
+    const s = store.get("57300");
+    s.history.push({ role: "user", content: "hola" }, { role: "assistant", content: "¡Hola!" });
+    s.updatedAt = new Date(open.getTime() - 60 * 60_000);
+    whatsapp.staffMessages.set("57300", [{ at: new Date(open.getTime() - 30 * 60_000), text: "El total serian 44.000" }]);
+    await orch.handleText("57300", "Y me cobraron los 44.000");
+    expect(JSON.stringify(store.get("57300").history)).toContain("El total serian 44.000");
+  });
+
+  it("says 'estamos cerrados' once, not on every message", async () => {
+    const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
+    const orch = new Orchestrator(new ScriptedLlm([]), store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), cfg(closed));
+    await orch.handleText("57300", "Hola");
+    await orch.handleText("57300", "Hay servicio?");
+    await orch.handleText("57300", "??");
+    expect(whatsapp.sent.filter((m) => m.kind === "text" && m.text.includes("estamos cerrados"))).toHaveLength(1);
+  });
+});
+
 describe("fixed-fee sectors", () => {
   it("keeps the sector's fixed fee when the customer also shares a location", async () => {
     const store = new MemorySessionStore();

@@ -80,3 +80,17 @@ describe("parseWebhook", () => {
     expect(parseWebhook({})).toEqual([]);
   });
 });
+
+describe("customers without a visible phone number (business-scoped user id)", () => {
+  it("uses from_user_id as the sender when WhatsApp sends no phone", () => {
+    const body = { entry: [{ changes: [{ value: { messages: [
+      { from_user_id: "CO.1746011063592772", id: "wamid.9", type: "text", text: { body: "Hola buenas noches" } },
+    ] } }] }] };
+    expect(parseWebhook(body)).toEqual([{ from: "CO.1746011063592772", messageId: "wamid.9", kind: "text", text: "Hola buenas noches" }]);
+  });
+
+  it("skips a message with no sender at all instead of crashing later", () => {
+    const body = { entry: [{ changes: [{ value: { messages: [{ id: "wamid.10", type: "text", text: { body: "x" } }] } }] }] };
+    expect(parseWebhook(body)).toEqual([]);
+  });
+});

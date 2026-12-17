@@ -5,7 +5,7 @@ import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
 import { deliveryResumeText, effectiveCouriers, setCouriers } from "../config/runtimeSettings";
 import { OrderService } from "../orders/orderService";
-import { WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
+import { contactLabel, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 
 export type StaffCommand =
   | { action: "approve" | "reject"; orderNumber: number; reason?: string }
@@ -164,7 +164,7 @@ export class StaffController {
         // An hour already past means "after midnight".
         if (resumeAt <= now) resumeAt.setDate(resumeAt.getDate() + 1);
       }
-      setDeliveryEnabled(cmd.on, resumeAt);
+      setDeliveryEnabled(cmd.on, resumeAt, now);
       const resume = deliveryResumeText(now);
       await this.whatsapp.sendText(
         reviewedBy,
@@ -172,7 +172,7 @@ export class StaffController {
           ? "🛵 Domicilios ACTIVADOS. El bot vuelve a ofrecer domicilio."
           : resume
             ? `🚫 Domicilios APAGADOS hasta las ${resume}. Mientras tanto el bot solo ofrece recoger, y a esa hora vuelve a ofrecer domicilio. Para reactivar antes: domicilio on`
-            : "🚫 Domicilios DESACTIVADOS. El bot solo ofrece recoger en el local. Para reactivar escribe: domicilio on",
+            : "🚫 Domicilios DESACTIVADOS por hoy (mañana vuelven solos). El bot solo ofrece recoger en el local. Para reactivar antes escribe: domicilio on",
       );
       return true;
     }
@@ -274,7 +274,7 @@ export class StaffController {
         await this.whatsapp.sendTemplate(courier, "domicilio_asignado", [
           String(order.number),
           order.customerName,
-          `+${order.customerPhone}`,
+          contactLabel(order.customerPhone),
           order.deliveryAddress,
           mapsLink(order),
           order.items.map(itemLabel).join(", "),

@@ -2,11 +2,11 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { LLM_CLIENT, type LlmClient } from "./llmClient";
 import { SESSION_STORE, type SessionStore } from "../sessions/sessionStore";
 import { OrderService } from "../orders/orderService";
-import { WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
+import { contactLabel, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 import { PROOF_STORAGE, type ProofStorage } from "../storage/proofStorage";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
 import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
-import { RECEIPT_CHECKER, describeReceipt, type ReceiptChecker } from "./receiptChecker";
+import { RECEIPT_CHECKER, describeReceipt, type ReceiptChecker, type ReceiptReading } from "./receiptChecker";
 import { CLOSED_HOURS_CONTACTS, type ClosedHoursContacts } from "../sessions/closedHoursContacts";
 import { buildSystemPrompt } from "./prompt";
 import { TOOL_DEFS, runTool, type ToolContext } from "./tools";
@@ -26,6 +26,11 @@ const SELF_EXPLANATORY_TOOLS = new Set(["request_location", "send_catalog"]);
 
 /** Don't repeat the "technical problem" apology to the same customer more often than this. */
 const OUTAGE_NOTICE_EVERY_MS = 10 * 60 * 1000;
+const CLOSED_NOTICE_EVERY_MS = 30 * 60 * 1000;
+/** How far back the bot reads what staff told the customer. */
+const STAFF_CONTEXT_MS = 3 * 60 * 60 * 1000;
+/** Orders the customer is still waiting on. */
+const ACTIVE_STATUSES: string[] = ["awaiting_payment", "pending_review", "approved", "ready"];
 
 const cop = (n: number) => `$${n.toLocaleString("es-CO")}`;
 
@@ -49,12 +54,38 @@ export class Orchestrator {
     @Optional() @Inject(CLOSED_HOURS_CONTACTS) private closedContacts?: ClosedHoursContacts,
   ) {}
 
+  private lastClosedNotice = new Map<string, number>();
+
+  /** What staff typed to this customer since the bot last spoke, so the bot does not contradict them. */
+  private async staffNote(phone: string, session: Session): Promise<string> {
+    if (session.history.length === 0) return "";
+    try {
+      const now = this.config.now().getTime();
+      const since = new Date(Math.max(session.updatedAt.getTime(), now - STAFF_CONTEXT_MS));
+      const said = (await this.whatsapp.staffMessagesSince(phone, since)).map((m) => m.text.replace(/\s+/g, " ").trim()).filter(Boolean);
+      if (said.length === 0) return "";
+      return `[Mientras tanto, una persona del local le escribió al cliente por este chat: ${said.map((t) => `"${t.slice(0, 200)}"`).join(" | ").slice(0, 900)}. Lo que ella dijo manda sobre lo que tú sabías (totales, cambios al pedido, si ya está listo o entregado).]\n`;
+    } catch (err) {
+      console.error("Could not read staff messages:", (err as Error).message);
+      return "";
+    }
+  }
+
   async handleText(phone: string, text: string, profileName?: string): Promise<string[]> {
+    let closedNote = "";
     if (!isOpen(this.config.now())) {
-      const msg = `¡Hola! En este momento estamos cerrados. ${hoursText()} Te escribimos apenas abramos. 🍗`;
-      await this.closedContacts?.remember(phone, this.config.now());
-      await this.whatsapp.sendText(phone, msg);
-      return [msg];
+      // Someone still waiting for an order must not hear "estamos cerrados".
+      const waiting = (await this.orders.recentByPhone(phone)).some((o) => ACTIVE_STATUSES.includes(o.status));
+      if (!waiting) {
+        const msg = `¡Hola! En este momento estamos cerrados. ${hoursText()} Te escribimos apenas abramos. 🍗`;
+        await this.closedContacts?.remember(phone, this.config.now());
+        const nowMs = this.config.now().getTime();
+        if (nowMs - (this.lastClosedNotice.get(phone) ?? 0) < CLOSED_NOTICE_EVERY_MS) return [];
+        this.lastClosedNotice.set(phone, nowMs);
+        await this.whatsapp.sendText(phone, msg);
+        return [msg];
+      }
+      closedNote = "[El local ya cerró por hoy: NO tomes pedidos nuevos. Atiende solo lo relacionado con los pedidos en curso del cliente.]\n";
     }
 
     await this.closedContacts?.forget(phone);
@@ -68,10 +99,14 @@ export class Orchestrator {
       await this.whatsapp.sendText(phone, `¡Hola${name ? ` ${name}` : ""}! 👋 Bienvenido/a a Ali~club 🍔🍗`);
       intro = `[El sistema ya saludó al cliente${name ? ` (${name})` : ""}; no vuelvas a saludar]\n`;
     }
+    intro += closedNote + (await this.staffNote(phone, session));
     session.history.push({ role: "user", content: [{ type: "text", text: intro + text }] });
 
     const system = buildSystemPrompt();
     const replies: string[] = [];
+    // Text the model wrote before a tool call; used only if it ends the turn without saying anything.
+    let held = "";
+    let sentOther = false;
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       let res;
@@ -81,6 +116,7 @@ export class Orchestrator {
         // Claude unavailable: the customer must not be left on read. Staff sees the chat in the Business app.
         console.error("LLM call failed:", (err as Error).message);
         await this.handleOutage(phone);
+        sentOther = true;
         break;
       }
 
@@ -99,6 +135,7 @@ export class Orchestrator {
       // Mid-turn chatter: the model speaks again once it has the tool results, so sending this too
       // would give the customer two near-identical messages. Terminal tools end the turn, so keep theirs.
       if (res.stopReason === "tool_use" && res.toolUses.length > 0 && !res.toolUses.some((t) => TERMINAL_TOOLS.has(t.name))) {
+        if (res.text.trim()) held = res.text;
         res = { ...res, text: "" };
       }
 
@@ -140,7 +177,16 @@ export class Orchestrator {
       }
       session.history.push({ role: "user", content: toolResults });
       this.store.save(session);
-      if (terminalSent) break;
+      if (terminalSent) {
+        sentOther = true;
+        break;
+      }
+    }
+
+    // The customer must never be left without an answer.
+    if (replies.length === 0 && !sentOther && held.trim()) {
+      await this.whatsapp.sendText(phone, held);
+      replies.push(held);
     }
 
     this.store.save(session);
@@ -269,8 +315,8 @@ export class Orchestrator {
       try {
         // Template first: staff is often outside WhatsApp's 24h window, where free text is rejected.
         await this.whatsapp
-          .sendTemplate(staff, "bot_necesita_ayuda", [`+${phone}`, "El asistente no pudo responder por un problema técnico"])
-          .catch(() => this.whatsapp.sendText(staff, `⚠️ El bot no pudo responder a +${phone}. Atiéndelo desde la app de WhatsApp Business.`));
+          .sendTemplate(staff, "bot_necesita_ayuda", [contactLabel(phone), "El asistente no pudo responder por un problema técnico"])
+          .catch(() => this.whatsapp.sendText(staff, `⚠️ El bot no pudo responder a ${contactLabel(phone)}. Atiéndelo desde la app de WhatsApp Business.`));
       } catch (err) {
         console.error("Outage staff alert failed:", (err as Error).message);
       }
@@ -296,12 +342,36 @@ export class Orchestrator {
     const recent = await this.orders.recentByPhone(phone);
     const unpaid = recent.filter((o) => o.status === "awaiting_payment");
     if (unpaid.length === 0) {
-      await this.whatsapp.sendText(
-        phone,
-        recent.length === 0 && !session.lastOrderId
-          ? "Recibimos tu imagen, pero primero necesitamos cerrar el pedido. ¿Qué te gustaría pedir? 🍗"
-          : "Ya tenemos tu comprobante y está en revisión. Te avisamos apenas lo validemos. 🙌",
-      );
+      // Not waiting for a payment: the image may be a product photo, a question, or a late proof.
+      let reading: ReceiptReading | null = null;
+      try {
+        const media = await this.whatsapp.downloadMedia(mediaId);
+        reading = this.receipts ? await this.receipts.read(media.bytes, media.ext) : null;
+      } catch (err) {
+        console.error("Image reading failed:", (err as Error).message);
+      }
+      const active = recent.filter((o) => ACTIVE_STATUSES.includes(o.status));
+      if (reading && (reading.isPaymentReceipt || reading.showsPayment) && active.length > 0) {
+        // e.g. the customer switched from cash to transfer after the order was approved.
+        const target = active.find((o) => o.id === session.lastOrderId) ?? active[active.length - 1];
+        const check = describeReceipt(reading, target.totalCop);
+        // lazy: the image is not stored on the order; staff sees it in the customer's chat.
+        for (const staff of this.config.staffChatIds) {
+          const reason = `Envió un comprobante de pago del pedido #${target.number}, que ya estaba confirmado. ${check} Míralo en el chat del cliente.`;
+          await this.whatsapp
+            .sendTemplate(staff, "bot_necesita_ayuda", [contactLabel(phone), reason])
+            .catch(() => this.whatsapp.sendText(staff, `⚠️ ${contactLabel(phone)}: ${reason}`))
+            .catch((err) => console.error(`Staff alert to ${staff} failed:`, (err as Error).message));
+        }
+        const reply = "¡Gracias! Recibimos tu comprobante y ya se lo pasamos al equipo para que lo verifique. 🙌";
+        this.appendExchange(session, `[El cliente envió una imagen: comprobante de pago. ${check}]`, reply);
+        await this.whatsapp.sendText(phone, reply);
+        return;
+      }
+      const seen = reading?.description
+        ? `[El cliente envió una imagen. Lo que se ve: ${reading.description}. Si es un producto del menú, tómalo como lo que quiere pedir o por lo que pregunta.]`
+        : "[El cliente envió una imagen que no se pudo ver. Pídele que te escriba qué necesita.]";
+      await this.handleText(phone, seen);
       return;
     }
     let pending = unpaid.find((o) => o.id === session.lastOrderId) ?? unpaid[unpaid.length - 1];
@@ -332,6 +402,7 @@ export class Orchestrator {
 
     const path = await this.storage.save(pending.id, bytes, ext);
     const order = await this.orders.attachProof(pending.id, path, proofCheck);
+    this.appendExchange(session, "[El cliente envió el comprobante de pago]", "Recibimos tu comprobante. Tu pago queda en revisión.");
     await this.whatsapp.sendText(
       phone,
       formalReceipt
@@ -351,7 +422,7 @@ export class Orchestrator {
         : pickup ? "Efectivo al recoger" : "Efectivo contra entrega";
     const params = [
       String(order.number),
-      `${order.customerName} (${order.customerPhone})`,
+      `${order.customerName} (${contactLabel(order.customerPhone)})`,
       order.deliveryAddress,
       pickup ? "No aplica (recoge en el local)" : mapsLink(order),
       items,

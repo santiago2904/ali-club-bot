@@ -7,6 +7,8 @@ export interface RuntimeSettings {
   deliveryEnabled: boolean;
   /** Epoch ms when delivery comes back by itself; null = until staff says "domicilio on". */
   deliveryResumeAt: number | null;
+  /** Epoch ms (next midnight): "domicilio off" is a decision for today only. */
+  deliveryOffExpiresAt?: number | null;
   botEnabled: boolean;
   /** undefined = the configured courier, null = nobody today, list = today's couriers (one or several). */
   couriers?: string[] | null;
@@ -38,6 +40,7 @@ export function hydrateSettings(raw: unknown): void {
   const next = defaults();
   if (typeof r.deliveryEnabled === "boolean") next.deliveryEnabled = r.deliveryEnabled;
   if (typeof r.deliveryResumeAt === "number") next.deliveryResumeAt = r.deliveryResumeAt;
+  if (typeof r.deliveryOffExpiresAt === "number") next.deliveryOffExpiresAt = r.deliveryOffExpiresAt;
   if (typeof r.botEnabled === "boolean") next.botEnabled = r.botEnabled;
   if (r.couriers === null) next.couriers = null;
   else if (Array.isArray(r.couriers) && r.couriers.every((c) => typeof c === "string")) next.couriers = r.couriers as string[];
@@ -53,11 +56,18 @@ export function resetSettings(): void {
 
 export function deliveryEnabledAt(now: Date): boolean {
   if (state.deliveryEnabled) return true;
+  if (state.deliveryOffExpiresAt && now.getTime() >= state.deliveryOffExpiresAt) return true;
   return state.deliveryResumeAt !== null && now.getTime() >= state.deliveryResumeAt;
 }
 
-export function setDelivery(on: boolean, resumeAt?: Date): void {
-  update({ deliveryEnabled: on, deliveryResumeAt: !on && resumeAt ? resumeAt.getTime() : null });
+export function setDelivery(on: boolean, resumeAt?: Date, now: Date = new Date()): void {
+  const midnight = new Date(now);
+  midnight.setHours(24, 0, 0, 0);
+  update({
+    deliveryEnabled: on,
+    deliveryResumeAt: !on && resumeAt ? resumeAt.getTime() : null,
+    deliveryOffExpiresAt: on ? null : midnight.getTime(),
+  });
 }
 
 const clock = (d: Date): string => {

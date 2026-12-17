@@ -1,7 +1,7 @@
 import { CATALOG_ENABLED, getMenu, findProduct } from "../config/menu";
 import type { OrderService } from "../orders/orderService";
 import type { Session, SessionStore } from "../sessions/sessionStore";
-import type { WhatsAppClient } from "../whatsapp/client";
+import { contactLabel, type WhatsAppClient } from "../whatsapp/client";
 import { calcSubtotalCop, calcTotalCop, emptyDraft, isPickup, PICKUP_ADDRESS, PICKUP_ZONE, itemLabel, statusText, type PaymentMethod } from "../domain/order";
 import { FIXED_ZONES, fixedZoneFee, fixedZoneLabel, isDeliveryEnabled } from "../config/delivery";
 
@@ -17,7 +17,7 @@ export interface ToolContext {
 
 /** Template first (works outside WhatsApp's 24h window), free text as fallback. Never throws. */
 async function alertStaff(ctx: ToolContext, reason: string): Promise<void> {
-  const phone = `+${ctx.session.phone}`;
+  const phone = contactLabel(ctx.session.phone);
   for (const staff of ctx.staffChatIds ?? []) {
     await ctx.whatsapp
       .sendTemplate(staff, "bot_necesita_ayuda", [phone, reason])

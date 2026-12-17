@@ -19,8 +19,8 @@ const FEE_BANDS: { maxKm: number; feeCop: number }[] = [
 // Stored in runtimeSettings, so it survives restarts.
 export const isDeliveryEnabled = (now: Date = new Date()): boolean => deliveryEnabledAt(now);
 /** `resumeAt`: delivery comes back by itself at that time (e.g. the courier arrives at 10 p.m.). */
-export function setDeliveryEnabled(on: boolean, resumeAt?: Date): void {
-  setDelivery(on, resumeAt);
+export function setDeliveryEnabled(on: boolean, resumeAt?: Date, now: Date = new Date()): void {
+  setDelivery(on, resumeAt, now);
 }
 
 // Sectors with a fixed fee (owner, 16 Dec 2026): stairs and hills make the distance rule wrong there.

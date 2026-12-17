@@ -1,5 +1,15 @@
 export const WHATSAPP_CLIENT = Symbol("WhatsAppClient");
 
+/** A phone goes in `to`; a business-scoped user id (customer with hidden number) goes in `recipient`. */
+export function destination(id: string): { to: string } | { recipient: string } {
+  return /^\d+$/.test(id) ? { to: id } : { recipient: id };
+}
+
+/** How staff sees a customer: the phone, or a note when WhatsApp hides it. */
+export function contactLabel(id: string): string {
+  return /^\d+$/.test(id) ? `+${id}` : `cliente sin número visible (${id})`;
+}
+
 export interface WhatsAppClient {
   sendText(to: string, text: string): Promise<void>;
   sendImage(to: string, imagePath: string, caption?: string): Promise<void>;
@@ -12,6 +22,8 @@ export interface WhatsAppClient {
   getTranscript(messageId: string): Promise<string | null>;
   /** Latest message a person typed to `phone` from the WhatsApp Business app since `since` (auto-replies excluded). */
   lastHumanReplyAt(phone: string, since: Date): Promise<Date | null>;
+  /** What people from the shop typed to `phone` from the WhatsApp Business app since `since`, oldest first. */
+  staffMessagesSince(phone: string, since: Date): Promise<{ at: Date; text: string }[]>;
 }
 
 type SentMessage =
@@ -25,6 +37,11 @@ export class FakeWhatsAppClient implements WhatsAppClient {
   public sent: SentMessage[] = [];
   public transcripts = new Map<string, string>();
   public humanReplies = new Map<string, Date>();
+  public staffMessages = new Map<string, { at: Date; text: string }[]>();
+
+  async staffMessagesSince(phone: string, since: Date): Promise<{ at: Date; text: string }[]> {
+    return (this.staffMessages.get(phone) ?? []).filter((m) => m.at >= since);
+  }
 
   async lastHumanReplyAt(phone: string, since: Date): Promise<Date | null> {
     const at = this.humanReplies.get(phone);

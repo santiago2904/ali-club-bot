@@ -28,6 +28,13 @@ describe("runtime settings", () => {
     expect(deliveryResumeText(at(23))).toBeNull();
   });
 
+  it("delivery switched off with no hour is only for today: it comes back at midnight", () => {
+    setDeliveryEnabled(false, undefined, at(19, 25));
+    expect(isDeliveryEnabled(at(23, 59))).toBe(false);
+    expect(deliveryResumeText(at(23))).toBeNull();
+    expect(isDeliveryEnabled(new Date(2026, 11, 17, 16, 30))).toBe(true);
+  });
+
   it("the courier of the day overrides the configured one, and can be nobody", () => {
     expect(effectiveCouriers("57111")).toEqual(["57111"]);
     setCouriers(["573001234567"]);

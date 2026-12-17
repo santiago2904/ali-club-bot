@@ -36,6 +36,19 @@ describe("buildSystemPrompt", () => {
     expect(p).toContain("Rancho Lata");
   });
 
+  it("knows 'me regala' means 'véndame' and never sends the customer to tell the team", () => {
+    const p = buildSystemPrompt();
+    expect(p).toMatch(/me regalas?/i);
+    expect(p).toMatch(/NUNCA respondas que no puedes regalar/);
+    expect(p).toMatch(/billar|negocio|sitio/i);
+  });
+
+  it("can tell the customer where the shop is", () => {
+    const p = buildSystemPrompt();
+    expect(p).toContain("20 de Julio");
+    expect(p).toContain("https://maps.google.com/?q=6.2514348,-75.621668");
+  });
+
   it("teaches how customers really order sauces: bathed, on the side, and by portions", () => {
     const p = buildSystemPrompt();
     expect(p).toMatch(/bañadas/i);

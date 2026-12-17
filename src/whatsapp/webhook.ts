@@ -24,9 +24,14 @@ export function parseWebhook(body: unknown): InboundMessage[] {
       // WhatsApp profile names, keyed by wa_id.
       const names = new Map<string, string>();
       for (const c of Array.isArray(change.value.contacts) ? change.value.contacts : []) {
-        if (c?.wa_id && typeof c.profile?.name === "string") names.set(c.wa_id, c.profile.name);
+        const key = c?.wa_id ?? c?.user_id;
+        if (key && typeof c.profile?.name === "string") names.set(key, c.profile.name);
       }
-      for (const m of messages) {
+      for (const raw of messages) {
+        // Some customers hide their phone: WhatsApp then sends only a business-scoped user id (e.g. "CO.1746...").
+        const from = raw.from ?? raw.from_user_id;
+        if (!from) continue;
+        const m = { ...raw, from };
         if (m.type === "text" && m.text?.body) {
           const profileName = names.get(m.from);
           result.push({ from: m.from, messageId: m.id, kind: "text", text: m.text.body, ...(profileName ? { profileName } : {}) });

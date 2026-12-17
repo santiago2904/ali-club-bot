@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { WhatsAppClient as KapsoSdkClient } from "@kapso/whatsapp-cloud-api";
-import type { WhatsAppClient } from "./client";
+import { destination, type WhatsAppClient } from "./client";
 import { CATALOG_THUMBNAIL_RETAILER_ID } from "../config/menu";
 import { isAutoReply } from "../bot/botPause";
 
@@ -14,7 +14,7 @@ export class KapsoWhatsAppClient implements WhatsAppClient {
   }
 
   async sendText(to: string, text: string): Promise<void> {
-    await this.sdk.messages.sendText({ phoneNumberId: this.phoneNumberId, to, body: text });
+    await this.sdk.messages.sendText({ phoneNumberId: this.phoneNumberId, ...destination(to), body: text } as any);
   }
 
   async sendImage(to: string, imagePath: string, caption?: string): Promise<void> {
@@ -25,23 +25,23 @@ export class KapsoWhatsAppClient implements WhatsAppClient {
       file,
       fileName: imagePath.split("/").pop(),
     });
-    await this.sdk.messages.sendImage({ phoneNumberId: this.phoneNumberId, to, image: { id, caption } });
+    await this.sdk.messages.sendImage({ phoneNumberId: this.phoneNumberId, ...destination(to), image: { id, caption } } as any);
   }
 
   async sendCatalog(to: string, bodyText: string): Promise<void> {
     await this.sdk.messages.sendInteractiveCatalogMessage({
       phoneNumberId: this.phoneNumberId,
-      to,
+      ...destination(to),
       bodyText,
       parameters: { thumbnailProductRetailerId: CATALOG_THUMBNAIL_RETAILER_ID },
-    });
+    } as any);
   }
 
   async sendLocationRequest(to: string, bodyText: string): Promise<void> {
     // The SDK's sendInteractiveLocationRequest adds parameters Meta rejects; send the raw shape instead.
     await this.sdk.messages.sendInteractiveRaw({
       phoneNumberId: this.phoneNumberId,
-      to,
+      ...destination(to),
       interactive: { type: "location_request_message", body: { text: bodyText }, action: { name: "send_location" } },
     } as any);
   }
@@ -53,7 +53,7 @@ export class KapsoWhatsAppClient implements WhatsAppClient {
       phoneNumberId: this.phoneNumberId,
       payload: {
         messaging_product: "whatsapp",
-        to,
+        ...destination(to),
         type: "template",
         template: {
           name,
@@ -87,24 +87,37 @@ export class KapsoWhatsAppClient implements WhatsAppClient {
     return null;
   }
 
-  async lastHumanReplyAt(phone: string, since: Date): Promise<Date | null> {
+  async staffMessagesSince(phone: string, since: Date): Promise<{ at: Date; text: string }[]> {
     // Kapso tags what staff types in the WhatsApp Business app as origin "business_app" (the bot is "cloud_api").
-    // No `fields` param: it drops `origin`. lazy: one page of 100 covers 30 min at this volume.
-    const res: any = await this.sdk.messages.query({
-      phoneNumberId: this.phoneNumberId,
-      direction: "outbound",
-      since: since.toISOString(),
-      limit: 100,
-    } as any);
-    let latest = 0;
-    for (const m of res?.data ?? []) {
-      const k = m.kapso ?? {};
-      if (k.origin !== "business_app") continue;
-      if (String(k.phoneNumber ?? k.phone_number ?? m.to ?? "") !== phone) continue;
-      if (isAutoReply(String(k.content ?? m.text?.body ?? ""))) continue;
-      latest = Math.max(latest, Number(m.timestamp) * 1000);
+    // No `fields` param: it drops `origin`. lazy: at most 3 pages of 100 outbound messages.
+    const out: { at: Date; text: string }[] = [];
+    let after: string | undefined;
+    for (let page = 0; page < 3; page++) {
+      const res: any = await this.sdk.messages.query({
+        phoneNumberId: this.phoneNumberId,
+        direction: "outbound",
+        since: since.toISOString(),
+        limit: 100,
+        ...(after ? { after } : {}),
+      } as any);
+      for (const m of res?.data ?? []) {
+        const k = m.kapso ?? {};
+        if (k.origin !== "business_app") continue;
+        const ids = [k.phoneNumber, k.phone_number, m.to, k.businessScopedUserId, k.business_scoped_user_id, m.to_user_id, m.toUserId];
+        if (!ids.some((id) => id && String(id) === phone)) continue;
+        const text = String(k.content ?? m.text?.body ?? "");
+        if (isAutoReply(text)) continue;
+        out.push({ at: new Date(Number(m.timestamp) * 1000), text });
+      }
+      after = res?.paging?.cursors?.after;
+      if (!res?.paging?.next || !after) break;
     }
-    return latest ? new Date(latest) : null;
+    return out.sort((a, b) => a.at.getTime() - b.at.getTime());
+  }
+
+  async lastHumanReplyAt(phone: string, since: Date): Promise<Date | null> {
+    const msgs = await this.staffMessagesSince(phone, since);
+    return msgs.length ? msgs[msgs.length - 1].at : null;
   }
 
   async downloadMedia(mediaId: string): Promise<{ bytes: Buffer; ext: string }> {

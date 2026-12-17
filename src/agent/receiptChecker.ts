@@ -10,6 +10,8 @@ export interface ReceiptReading {
   bank: string | null;
   date: string | null;
   reference: string | null;
+  /** What the image shows, in one sentence; used when it is not a payment at all. */
+  description?: string | null;
 }
 
 /** Reads a payment screenshot. Only informs staff — it never approves a payment. */
@@ -71,8 +73,9 @@ export class AnthropicReceiptChecker implements ReceiptChecker {
             bank: { type: ["string", "null"] },
             date: { type: ["string", "null"], description: "Fecha y hora tal como aparecen." },
             reference: { type: ["string", "null"], description: "Número de comprobante o referencia." },
+            description: { type: "string", description: "Qué muestra la imagen, en una frase concreta en español (p. ej. 'foto de unas papas con queso y tocineta, con el texto Papas club $25.000', 'captura de un chat', 'foto de una fachada'). Incluye cualquier nombre de producto o precio que se lea." },
           },
-          required: ["is_payment_receipt", "shows_payment", "amount_cop", "bank", "date", "reference"],
+          required: ["is_payment_receipt", "shows_payment", "amount_cop", "bank", "date", "reference", "description"],
         },
       }],
       messages: [{
@@ -92,6 +95,7 @@ export class AnthropicReceiptChecker implements ReceiptChecker {
       bank: cleanField(input.bank),
       date: cleanField(input.date),
       reference: cleanField(input.reference),
+      description: cleanField(input.description),
     };
   }
 }
