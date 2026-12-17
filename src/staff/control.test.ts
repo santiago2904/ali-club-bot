@@ -6,7 +6,7 @@ import { FakeWhatsAppClient } from "../whatsapp/client";
 import { PICKUP_ADDRESS, PICKUP_ZONE, type OrderDraft } from "../domain/order";
 import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { isBotPaused, resetBotPause } from "../bot/botPause";
-import { resetSettings } from "../config/runtimeSettings";
+import { effectiveCouriers, resetSettings } from "../config/runtimeSettings";
 
 function draft(): OrderDraft {
   return {
@@ -158,8 +158,11 @@ describe("bot on/off commands", () => {
 
 describe("courier of the day and delivery hours", () => {
   it("parses the commands", () => {
-    expect(parseStaffCommand("domiciliario 300 123 4567")).toEqual({ action: "courier", phone: "573001234567" });
-    expect(parseStaffCommand("Domiciliario ninguno")).toEqual({ action: "courier", phone: null });
+    expect(parseStaffCommand("domiciliario 300 123 4567")).toEqual({ action: "courier", phones: ["573001234567"] });
+    expect(parseStaffCommand("Domiciliario ninguno")).toEqual({ action: "courier", phones: null });
+    expect(parseStaffCommand("domiciliarios 3001234567, 301 987 6543")).toEqual({ action: "courier", phones: ["573001234567", "573019876543"] });
+    expect(parseStaffCommand("domiciliario 3001234567 y 3019876543")).toEqual({ action: "courier", phones: ["573001234567", "573019876543"] });
+    expect(parseStaffCommand("domiciliario 3001234567 3019876543")).toEqual({ action: "courier", phones: ["573001234567", "573019876543"] });
     expect(parseStaffCommand("domicilio off hasta 10pm")).toEqual({ action: "delivery", on: false, until: { h: 22, m: 0 } });
     expect(parseStaffCommand("domicilio off hasta las 9:30 pm")).toEqual({ action: "delivery", on: false, until: { h: 21, m: 30 } });
     expect(parseStaffCommand("domicilio off hasta 22:15")).toEqual({ action: "delivery", on: false, until: { h: 22, m: 15 } });
@@ -176,6 +179,22 @@ describe("courier of the day and delivery hours", () => {
     await ctrl.handle(`aprobar #${order.number}`, "cocina");
     expect(wa.sent.some((m) => m.to === "573001234567" && m.kind === "template")).toBe(true);
     expect(wa.sent.some((m) => m.to === "57999")).toBe(false);
+    resetSettings();
+  });
+
+  it("with two couriers on shift, both get the approved order and either can report delivery", async () => {
+    resetSettings();
+    const repo = new MemoryOrderRepository();
+    const orders = new OrderService(repo);
+    const wa = new FakeWhatsAppClient();
+    const ctrl = new StaffController(orders, wa, { staffChatIds: ["cocina"], qrImagePath: "/qr.png", allowedSenders: "*", now: () => new Date(2026, 11, 16, 18, 0) });
+    await ctrl.handle("domiciliarios 3001234567, 3019876543", "cocina");
+    const order = await orders.confirm("57300", draft(), "cash");
+    await ctrl.handle(`aprobar #${order.number}`, "cocina");
+    expect(wa.sent.filter((m) => m.kind === "template" && m.name === "domicilio_asignado").map((m) => m.to)).toEqual(["573001234567", "573019876543"]);
+    const note = wa.sent.filter((m) => m.to === "cocina").pop();
+    expect(note && note.kind === "text" && note.text).toContain("2 domiciliarios");
+    expect(effectiveCouriers(undefined, new Date(2026, 11, 16, 19, 0))).toEqual(["573001234567", "573019876543"]);
     resetSettings();
   });
 

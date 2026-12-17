@@ -3,7 +3,7 @@ import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
 import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
-import { deliveryResumeText, effectiveCourier, setCourier } from "../config/runtimeSettings";
+import { deliveryResumeText, effectiveCouriers, setCouriers } from "../config/runtimeSettings";
 import { OrderService } from "../orders/orderService";
 import { WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 
@@ -12,7 +12,7 @@ export type StaffCommand =
   | { action: "ready"; orderNumber: number }
   | { action: "delivered"; orderNumber: number }
   | { action: "delivery"; on: boolean; until?: { h: number; m: number } }
-  | { action: "courier"; phone: string | null }
+  | { action: "courier"; phones: string[] | null }
   | { action: "status" }
   | { action: "bot"; on: boolean; phone?: string };
 
@@ -21,7 +21,21 @@ const READY_RE = /^listo\s+#?(\d+)$/i;
 const DELIVERED_RE = /^entregad[oa]\s+#?(\d+)$/i;
 const BOT_RE = /^bot\s+(on|off)(?:\s+(\+?[\d\s-]{7,20}))?$/i;
 const DELIVERY_RE = /^domicilios?\s+(on|off|si|sí|no)(?:\s+hasta(?:\s+las?)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.?\s?m\.?|p\.?\s?m\.?)?)?$/i;
-const COURIER_RE = /^domiciliario\s+(ninguno|nadie|\+?[\d\s-]{7,20})$/i;
+const COURIER_RE = /^domiciliarios?\s+(ninguno|nadie|[\d\s+,;\/y-]{7,80})$/i;
+
+/** "3001234567, 301 987 6543", "300... y 301...", or several numbers in a row. */
+function parsePhones(raw: string): string[] {
+  const out: string[] = [];
+  for (const part of raw.split(/[,;\/]|\sy\s/i)) {
+    const digits = part.replace(/\D/g, "");
+    if (!digits) continue;
+    // Several 10-digit mobiles typed with only spaces between them.
+    if (digits.length > 12 && digits.length % 10 === 0) {
+      for (let i = 0; i < digits.length; i += 10) out.push(normalizePhone(digits.slice(i, i + 10)));
+    } else out.push(normalizePhone(digits));
+  }
+  return out;
+}
 const STATUS_RE = /^estado$/i;
 
 /** Colombian mobiles are typed without the country code. */
@@ -43,7 +57,7 @@ export function parseStaffCommand(text: string): StaffCommand | null {
   if (delivered) return { action: "delivered", orderNumber: Number(delivered[1]) };
   if (STATUS_RE.test(t)) return { action: "status" };
   const courier = COURIER_RE.exec(t);
-  if (courier) return { action: "courier", phone: /^\D+$/.test(courier[1]) ? null : normalizePhone(courier[1]) };
+  if (courier) return { action: "courier", phones: /\d/.test(courier[1]) ? parsePhones(courier[1]) : null };
   const delivery = DELIVERY_RE.exec(t);
   if (delivery) {
     const on = /^(on|si|sí)$/i.test(delivery[1]);
@@ -108,13 +122,13 @@ export class StaffController {
     if (cmd.action === "status") {
       const now = this.config?.now() ?? new Date();
       const resume = deliveryResumeText(now);
-      const courier = effectiveCourier(this.config?.courierChatId, now);
+      const couriers = effectiveCouriers(this.config?.courierChatId, now);
       await this.whatsapp.sendText(
         reviewedBy,
         [
           `🤖 Bot: ${isBotEnabled() ? "ACTIVO" : "APAGADO (bot on para activar)"}`,
           `🛵 Domicilios: ${isDeliveryEnabled(now) ? "ACTIVOS" : resume ? `APAGADOS hasta las ${resume}` : "APAGADOS (domicilio on para activar)"}`,
-          `👤 Domiciliario: ${courier ? `+${courier}` : "ninguno (domiciliario <número> para asignar)"}`,
+          `👤 Domiciliarios: ${couriers.length ? couriers.map((c) => `+${c}`).join(", ") : "ninguno (domiciliario <número> para asignar)"}`,
         ].join("\n"),
       );
       return true;
@@ -122,18 +136,20 @@ export class StaffController {
 
     if (cmd.action === "courier") {
       // The courier gets the customer's name, phone and address: a mistyped number would leak them.
-      if (cmd.phone && !/^573\d{9}$/.test(cmd.phone)) {
+      const bad = (cmd.phones ?? []).find((p) => !/^573\d{9}$/.test(p));
+      if (bad) {
         await this.whatsapp.sendText(
           reviewedBy,
-          `⚠️ +${cmd.phone} no parece un celular colombiano (10 dígitos que empiezan por 3). No cambié el domiciliario. Ejemplo: domiciliario 3001234567`,
+          `⚠️ +${bad} no parece un celular colombiano (10 dígitos que empiezan por 3). No cambié los domiciliarios. Ejemplo: domiciliario 3001234567, 3019876543`,
         );
         return true;
       }
-      setCourier(cmd.phone, this.config?.now() ?? new Date());
+      setCouriers(cmd.phones, this.config?.now() ?? new Date());
+      const list = (cmd.phones ?? []).map((p) => `+${p}`).join(", ");
       await this.whatsapp.sendText(
         reviewedBy,
-        cmd.phone
-          ? `👤 Domiciliario de hoy: +${cmd.phone} (hasta la medianoche). Revisa que el número esté bien: le llegarán los pedidos a domicilio que se aprueben, con los datos del cliente.`
+        cmd.phones?.length
+          ? `👤 Domiciliario${cmd.phones.length > 1 ? "s" : ""} de hoy: ${list} (hasta la medianoche). Revisa que ${cmd.phones.length > 1 ? "los números estén" : "el número esté"} bien: ${cmd.phones.length > 1 ? "a todos les" : "le"} llegarán los pedidos a domicilio que se aprueben, con los datos del cliente.`
           : "👤 Sin domiciliario asignado: los pedidos aprobados no le avisan a nadie. Para asignar: domiciliario <número>",
       );
       return true;
@@ -223,13 +239,14 @@ export class StaffController {
         order.customerPhone,
         `¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗 Pronto llega a ${order.deliveryAddress}.`,
       );
-      const courier = effectiveCourier(this.config?.courierChatId, this.config?.now() ?? new Date());
-      const courierNotified = await this.notifyCourier(order);
-      const courierNote = courierNotified
-        ? " Ya se le avisó al domiciliario."
-        : courier
-          ? ` ⚠️ NO se pudo avisar al domiciliario (+${courier}). Avísale tú y revisa el número con: estado`
-          : " No hay domiciliario asignado (domiciliario <número>).";
+      const { ok, failed } = await this.notifyCouriers(order);
+      const courierNote =
+        ok.length + failed.length === 0
+          ? " No hay domiciliario asignado (domiciliario <número>)."
+          : (ok.length === 1 ? " Ya se le avisó al domiciliario." : ok.length > 1 ? ` Ya se les avisó a los ${ok.length} domiciliarios.` : "") +
+            (failed.length
+              ? ` ⚠️ NO se pudo avisar al domiciliario (${failed.map((c) => `+${c}`).join(", ")}). Avísale tú y revisa el número con: estado`
+              : "");
       await this.whatsapp.sendText(reviewedBy, `✅ Pedido #${order.number} aprobado.${courierNote}`);
     } else {
       const reason = cmd.reason ? ` Motivo: ${cmd.reason}.` : "";
@@ -242,28 +259,33 @@ export class StaffController {
     return true;
   }
 
-  private async notifyCourier(order: Order): Promise<boolean> {
-    const courier = effectiveCourier(this.config?.courierChatId, this.config?.now() ?? new Date());
-    if (!courier) return false;
+  /** Every courier on shift gets the order; they agree among themselves who takes it. */
+  private async notifyCouriers(order: Order): Promise<{ ok: string[]; failed: string[] }> {
+    const couriers = effectiveCouriers(this.config?.courierChatId, this.config?.now() ?? new Date());
     const cop = (n: number) => `$${n.toLocaleString("es-CO")}`;
     const charge =
       order.paymentMethod === "cash"
         ? `Cobrar ${cop(order.totalCop)} en efectivo`
         : `Ya pagó por transferencia (${cop(order.totalCop)}). No cobrar`;
-    try {
-      await this.whatsapp.sendTemplate(courier, "domicilio_asignado", [
-        String(order.number),
-        order.customerName,
-        `+${order.customerPhone}`,
-        order.deliveryAddress,
-        mapsLink(order),
-        order.items.map(itemLabel).join(", "),
-        charge,
-      ]);
-      return true;
-    } catch (err) {
-      console.error(`Courier notification failed for #${order.number}:`, (err as Error).message);
-      return false;
+    const ok: string[] = [];
+    const failed: string[] = [];
+    for (const courier of couriers) {
+      try {
+        await this.whatsapp.sendTemplate(courier, "domicilio_asignado", [
+          String(order.number),
+          order.customerName,
+          `+${order.customerPhone}`,
+          order.deliveryAddress,
+          mapsLink(order),
+          order.items.map(itemLabel).join(", "),
+          charge,
+        ]);
+        ok.push(courier);
+      } catch (err) {
+        console.error(`Courier notification to ${courier} failed for #${order.number}:`, (err as Error).message);
+        failed.push(courier);
+      }
     }
+    return { ok, failed };
   }
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
-  deliveryResumeText, effectiveCourier, hydrateSettings, onSettingsChange, resetSettings,
-  setCourier, snapshotSettings,
+  deliveryResumeText, effectiveCouriers, hydrateSettings, onSettingsChange, resetSettings,
+  setCouriers, snapshotSettings,
 } from "./runtimeSettings";
 import { isDeliveryEnabled, setDeliveryEnabled } from "./delivery";
 import { isBotEnabled, setBotEnabled } from "../bot/botPause";
@@ -29,24 +29,24 @@ describe("runtime settings", () => {
   });
 
   it("the courier of the day overrides the configured one, and can be nobody", () => {
-    expect(effectiveCourier("57111")).toBe("57111");
-    setCourier("573001234567");
-    expect(effectiveCourier("57111")).toBe("573001234567");
-    setCourier(null);
-    expect(effectiveCourier("57111")).toBeUndefined();
+    expect(effectiveCouriers("57111")).toEqual(["57111"]);
+    setCouriers(["573001234567"]);
+    expect(effectiveCouriers("57111")).toEqual(["573001234567"]);
+    setCouriers(null);
+    expect(effectiveCouriers("57111")).toEqual([]);
   });
 
   it("the courier of the day expires at midnight, leaving nobody assigned", () => {
-    setCourier("573001234567", at(18));
-    expect(effectiveCourier("57111", at(23, 59))).toBe("573001234567");
-    expect(effectiveCourier("57111", new Date(2026, 11, 17, 0, 0))).toBeUndefined();
-    expect(effectiveCourier("57111", new Date(2026, 11, 17, 17, 0))).toBeUndefined();
+    setCouriers(["573001234567"], at(18));
+    expect(effectiveCouriers("57111", at(23, 59))).toEqual(["573001234567"]);
+    expect(effectiveCouriers("57111", new Date(2026, 11, 17, 0, 0))).toEqual([]);
+    expect(effectiveCouriers("57111", new Date(2026, 11, 17, 17, 0))).toEqual([]);
   });
 
   it("a courier assigned after midnight lasts until the next midnight", () => {
-    setCourier("573001234567", new Date(2026, 11, 17, 0, 30));
-    expect(effectiveCourier(undefined, new Date(2026, 11, 17, 23, 0))).toBe("573001234567");
-    expect(effectiveCourier(undefined, new Date(2026, 11, 18, 0, 0))).toBeUndefined();
+    setCouriers(["573001234567"], new Date(2026, 11, 17, 0, 30));
+    expect(effectiveCouriers(undefined, new Date(2026, 11, 17, 23, 0))).toEqual(["573001234567"]);
+    expect(effectiveCouriers(undefined, new Date(2026, 11, 18, 0, 0))).toEqual([]);
   });
 
   it("tells the persistence hook about every change and restores from a snapshot", () => {
@@ -54,7 +54,7 @@ describe("runtime settings", () => {
     onSettingsChange((s) => saved.push(s));
     setDeliveryEnabled(false, at(22));
     setBotEnabled(false);
-    setCourier("573001234567");
+    setCouriers(["573001234567"]);
     expect(saved).toHaveLength(3);
     const snapshot = JSON.parse(JSON.stringify(snapshotSettings()));
     resetSettings();
@@ -62,12 +62,12 @@ describe("runtime settings", () => {
     hydrateSettings(snapshot);
     expect(isBotEnabled()).toBe(false);
     expect(isDeliveryEnabled(at(21))).toBe(false);
-    expect(effectiveCourier("57111")).toBe("573001234567");
+    expect(effectiveCouriers("57111")).toEqual(["573001234567"]);
   });
 
   it("ignores a broken snapshot", () => {
-    hydrateSettings({ deliveryEnabled: "nope", courier: 5 } as any);
+    hydrateSettings({ deliveryEnabled: "nope", couriers: 5 } as any);
     expect(isDeliveryEnabled(at(20))).toBe(true);
-    expect(effectiveCourier("57111")).toBe("57111");
+    expect(effectiveCouriers("57111")).toEqual(["57111"]);
   });
 });

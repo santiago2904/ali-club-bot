@@ -8,8 +8,8 @@ export interface RuntimeSettings {
   /** Epoch ms when delivery comes back by itself; null = until staff says "domicilio on". */
   deliveryResumeAt: number | null;
   botEnabled: boolean;
-  /** undefined = the configured courier, null = nobody today, string = today's courier. */
-  courier?: string | null;
+  /** undefined = the configured courier, null = nobody today, list = today's couriers (one or several). */
+  couriers?: string[] | null;
   /** Epoch ms (next midnight) when today's courier stops being the courier. */
   courierUntil?: number | null;
 }
@@ -39,7 +39,10 @@ export function hydrateSettings(raw: unknown): void {
   if (typeof r.deliveryEnabled === "boolean") next.deliveryEnabled = r.deliveryEnabled;
   if (typeof r.deliveryResumeAt === "number") next.deliveryResumeAt = r.deliveryResumeAt;
   if (typeof r.botEnabled === "boolean") next.botEnabled = r.botEnabled;
-  if (typeof r.courier === "string" || r.courier === null) next.courier = r.courier;
+  if (r.couriers === null) next.couriers = null;
+  else if (Array.isArray(r.couriers) && r.couriers.every((c) => typeof c === "string")) next.couriers = r.couriers as string[];
+  // Snapshots written before several couriers were supported.
+  else if (typeof r.courier === "string") next.couriers = [r.courier];
   if (typeof r.courierUntil === "number") next.courierUntil = r.courierUntil;
   state = next;
 }
@@ -77,15 +80,17 @@ export function setBot(on: boolean): void {
 }
 
 /** Today's courier is only today's: the assignment ends at midnight (owner, Dec 2026). */
-export function setCourier(phone: string | null, now: Date = new Date()): void {
+export function setCouriers(phones: string[] | null, now: Date = new Date()): void {
   const midnight = new Date(now);
   midnight.setHours(24, 0, 0, 0);
-  update({ courier: phone, courierUntil: phone ? midnight.getTime() : null });
+  const list = phones && phones.length ? [...new Set(phones)] : null;
+  update({ couriers: list, courierUntil: list ? midnight.getTime() : null });
 }
 
-export function effectiveCourier(configured?: string, now: Date = new Date()): string | undefined {
-  if (state.courier === undefined) return configured;
-  // Expired: nobody, rather than yesterday's courier or a stale default.
-  if (state.courier && state.courierUntil && now.getTime() >= state.courierUntil) return undefined;
-  return state.courier ?? undefined;
+/** Everyone delivering right now. Several couriers can be on shift at the same time. */
+export function effectiveCouriers(configured?: string, now: Date = new Date()): string[] {
+  if (state.couriers === undefined) return configured ? [configured] : [];
+  // Expired: nobody, rather than yesterday's couriers or a stale default.
+  if (state.couriers && state.courierUntil && now.getTime() >= state.courierUntil) return [];
+  return state.couriers ?? [];
 }
