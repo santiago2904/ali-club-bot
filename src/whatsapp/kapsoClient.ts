@@ -46,6 +46,18 @@ export class KapsoWhatsAppClient implements WhatsAppClient {
     } as any);
   }
 
+  async sendButtons(to: string, bodyText: string, buttons: { id: string; title: string }[]): Promise<void> {
+    await this.sdk.messages.sendInteractiveRaw({
+      phoneNumberId: this.phoneNumberId,
+      ...destination(to),
+      interactive: {
+        type: "button",
+        body: { text: bodyText },
+        action: { buttons: buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) },
+      },
+    } as any);
+  }
+
   async sendTemplate(to: string, name: string, bodyParams: string[], buttonPayloads: string[] = []): Promise<void> {
     // Template variables cannot contain newlines/tabs or 4+ consecutive spaces.
     const clean = (v: string) => v.replace(/[\n\t]+/g, " ").replace(/ {4,}/g, " ").trim() || "-";

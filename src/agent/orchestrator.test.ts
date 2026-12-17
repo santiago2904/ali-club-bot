@@ -1,3 +1,4 @@
+import { buildSystemPrompt } from "./prompt";
 import { setDeliveryEnabled } from "../config/delivery";
 import { describe, it, expect } from "vitest";
 import { Orchestrator, greetingName } from "./orchestrator";
@@ -312,6 +313,26 @@ describe("lessons from the first night open", () => {
     expect(whatsapp.sent.filter((m) => m.kind === "text" && m.text.includes("¡Recibido!"))).toHaveLength(1);
   });
 
+  it("sends staff the order as a card with buttons, and falls back to the template outside the 24h window", async () => {
+    const orders = new OrderService(new MemoryOrderRepository());
+    const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
+    const orch = new Orchestrator(new ScriptedLlm([]), store, orders, whatsapp, new MemoryProofStorage(), cfg(open));
+    const order = await orders.confirm("57300", { ...draftBase, items: item }, "cash");
+    await orch.notifyStaffPendingReview(order);
+    const card = whatsapp.sent.find((m) => m.to === "staff-1");
+    expect(card && card.kind === "buttons" && card.bodyText).toContain("• 1 × Taco mixto");
+    expect(card && card.kind === "buttons" && card.buttons).toEqual([{ id: `approve:${order.number}`, title: "Aprobar pedido" }]);
+    whatsapp.sent.length = 0;
+    whatsapp.sendButtons = async () => { throw new Error("outside 24h window"); };
+    await orch.notifyStaffPendingReview(order);
+    const tpl = whatsapp.sent.find((m) => m.to === "staff-1");
+    expect(tpl && tpl.kind === "template" && tpl.name).toBe("pedido_pendiente_revision");
+  });
+
+  it("makes the bot list every product in the summary", () => {
+    expect(buildSystemPrompt()).toMatch(/TODOS los productos, uno por línea/);
+  });
+
   it("says 'estamos cerrados' once, not on every message", async () => {
     const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
     const orch = new Orchestrator(new ScriptedLlm([]), store, new OrderService(new MemoryOrderRepository()), whatsapp, new MemoryProofStorage(), cfg(closed));
@@ -347,6 +368,8 @@ describe("Orchestrator.handleImage with receipt reading", () => {
     const store = new MemorySessionStore();
     const orders = new OrderService(repo);
     const whatsapp = new FakeWhatsAppClient();
+    // These tests cover staff outside WhatsApp's 24h window (template path).
+    whatsapp.sendButtons = async () => { throw new Error("outside 24h window"); };
     const checker: ReceiptChecker = { read: async () => reading };
     const config: BotConfig = { allowedSenders: "*", staffChatIds: ["staff-1"], qrImagePath: "/qr.png", now: () => new Date(2026, 6, 9, 19, 0) };
     const orch = new Orchestrator(new ScriptedLlm([]), store, orders, whatsapp, new MemoryProofStorage(), config, checker);
@@ -414,6 +437,7 @@ describe("Orchestrator staff alert fallback", () => {
     const repo = new MemoryOrderRepository();
     const { orch, whatsapp } = build(new ScriptedLlm([]), repo);
     whatsapp.sendTemplate = async () => { throw new Error("template not approved"); };
+    whatsapp.sendButtons = async () => { throw new Error("outside 24h window"); };
     const order = await new OrderService(repo).confirm(
       "57300",
       { items: [{ productId: "alitas_8", name: "Combo 8 alitas", quantity: 1, unitPriceCop: 18000 }],
@@ -501,6 +525,7 @@ describe("Orchestrator notifies every staff member", () => {
     const repo = new MemoryOrderRepository();
     const whatsapp = new FakeWhatsAppClient();
     const original = whatsapp.sendTemplate.bind(whatsapp);
+    whatsapp.sendButtons = async () => { throw new Error("outside 24h window"); };
     whatsapp.sendTemplate = async (to, ...rest) => {
       if (to === "staff-a") throw new Error("boom");
       return original(to, ...rest);

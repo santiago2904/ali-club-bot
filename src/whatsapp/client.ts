@@ -16,6 +16,8 @@ export interface WhatsAppClient {
   downloadMedia(mediaId: string): Promise<{ bytes: Buffer; ext: string }>;
   sendCatalog(to: string, bodyText: string): Promise<void>;
   sendLocationRequest(to: string, bodyText: string): Promise<void>;
+  /** Free-form message with up to 3 reply buttons. Only works inside WhatsApp's 24h window. */
+  sendButtons(to: string, bodyText: string, buttons: { id: string; title: string }[]): Promise<void>;
   /** Approved template: works outside the 24h window. buttonPayloads map to quick-reply buttons by index. */
   sendTemplate(to: string, name: string, bodyParams: string[], buttonPayloads?: string[]): Promise<void>;
   /** Transcript of a voice note (made by Kapso), or null if not available. */
@@ -31,6 +33,7 @@ type SentMessage =
   | { to: string; kind: "image"; imagePath: string; caption?: string }
   | { to: string; kind: "catalog"; bodyText: string }
   | { to: string; kind: "location_request"; bodyText: string }
+  | { to: string; kind: "buttons"; bodyText: string; buttons: { id: string; title: string }[] }
   | { to: string; kind: "template"; name: string; bodyParams: string[]; buttonPayloads?: string[] };
 
 export class FakeWhatsAppClient implements WhatsAppClient {
@@ -66,6 +69,10 @@ export class FakeWhatsAppClient implements WhatsAppClient {
 
   async sendLocationRequest(to: string, bodyText: string): Promise<void> {
     this.sent.push({ to, kind: "location_request", bodyText });
+  }
+
+  async sendButtons(to: string, bodyText: string, buttons: { id: string; title: string }[]): Promise<void> {
+    this.sent.push({ to, kind: "buttons", bodyText, buttons });
   }
 
   async sendTemplate(to: string, name: string, bodyParams: string[], buttonPayloads?: string[]): Promise<void> {

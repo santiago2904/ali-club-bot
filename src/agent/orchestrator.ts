@@ -10,6 +10,7 @@ import { RECEIPT_CHECKER, describeReceipt, type ReceiptChecker, type ReceiptRead
 import { CLOSED_HOURS_CONTACTS, type ClosedHoursContacts } from "../sessions/closedHoursContacts";
 import { buildSystemPrompt } from "./prompt";
 import { TOOL_DEFS, runTool, type ToolContext } from "./tools";
+import { staffOrderCard } from "./orderCard";
 import { isOpen, hoursText } from "../config/businessHours";
 import { findProductByRetailerId } from "../config/menu";
 import { isDeliveryEnabled, isFixedZone, quoteDelivery } from "../config/delivery";
@@ -450,6 +451,20 @@ export class Orchestrator {
   }
 
   private async notifyOneStaff(staff: string, order: Order, params: string[]): Promise<void> {
+    // Preferred: a readable card with buttons. Free-form, so it only works if this staff number wrote in the last 24h.
+    const card = staffOrderCard(order);
+    if (card.length <= 1000) {
+      try {
+        const buttons = [
+          { id: `approve:${order.number}`, title: "Aprobar pedido" },
+          ...(order.proofImagePath ? [{ id: `proof:${order.number}`, title: "Ver comprobante" }] : []),
+        ];
+        await this.whatsapp.sendButtons(staff, card, buttons);
+        return;
+      } catch (err) {
+        console.error("Staff card failed, falling back to the template:", (err as Error).message);
+      }
+    }
     try {
       // Template, not free text: staff may be outside WhatsApp's 24h window.
       await this.whatsapp.sendTemplate(staff, "pedido_pendiente_revision", params, [

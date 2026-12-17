@@ -40,6 +40,9 @@ export function parseWebhook(body: unknown): InboundMessage[] {
         } else if (m.type === "audio") {
           const profileName = names.get(m.from);
           result.push({ from: m.from, messageId: m.id, kind: "audio", ...(profileName ? { profileName } : {}) });
+        } else if (m.type === "interactive" && m.interactive?.button_reply?.id) {
+          // Reply button of a free-form message (the staff order card).
+          result.push({ from: m.from, messageId: m.id, kind: "button", payload: String(m.interactive.button_reply.id) });
         } else if (m.type === "button" && m.button?.payload) {
           result.push({ from: m.from, messageId: m.id, kind: "button", payload: String(m.button.payload) });
         } else if (m.type === "location" && typeof m.location?.latitude === "number") {

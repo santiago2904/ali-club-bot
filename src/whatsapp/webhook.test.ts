@@ -94,3 +94,12 @@ describe("customers without a visible phone number (business-scoped user id)", (
     expect(parseWebhook(body)).toEqual([]);
   });
 });
+
+describe("reply buttons of the staff order card", () => {
+  it("reads an interactive button reply as a button payload", () => {
+    const body = { entry: [{ changes: [{ value: { messages: [
+      { from: "573001112233", id: "wamid.b1", type: "interactive", interactive: { type: "button_reply", button_reply: { id: "approve:12", title: "Aprobar pedido" } } },
+    ] } }] }] };
+    expect(parseWebhook(body)).toEqual([{ from: "573001112233", messageId: "wamid.b1", kind: "button", payload: "approve:12" }]);
+  });
+});
