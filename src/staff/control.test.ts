@@ -6,7 +6,7 @@ import { FakeWhatsAppClient } from "../whatsapp/client";
 import { PICKUP_ADDRESS, PICKUP_ZONE, type OrderDraft } from "../domain/order";
 import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { isBotPaused, resetBotPause } from "../bot/botPause";
-import { effectiveCouriers, resetSettings } from "../config/runtimeSettings";
+import { effectiveCouriers, effectiveStaff, resetSettings } from "../config/runtimeSettings";
 
 function draft(): OrderDraft {
   return {
@@ -299,3 +299,51 @@ describe("StaffController buttons and courier", () => {
   });
 });
 
+
+describe("admins of the day", () => {
+  const now = new Date(2026, 11, 16, 18, 0);
+  const make = () => {
+    resetSettings();
+    const wa = new FakeWhatsAppClient();
+    const ctrl = new StaffController(new OrderService(new MemoryOrderRepository()), wa, { staffChatIds: ["573009990000"], qrImagePath: "/qr.png", allowedSenders: "*", now: () => now });
+    const last = () => { const m = wa.sent.filter((x) => x.to === "573009990000").pop(); return m && m.kind === "text" ? m.text : ""; };
+    return { ctrl, last };
+  };
+
+  it("parses the admin commands", () => {
+    expect(parseStaffCommand("admin +57 310 1234567")).toEqual({ action: "staff", op: "add", phones: ["573101234567"] });
+    expect(parseStaffCommand("admins 3101234567, 3001234567")).toEqual({ action: "staff", op: "add", phones: ["573101234567", "573001234567"] });
+    expect(parseStaffCommand("admin quitar 3101234567")).toEqual({ action: "staff", op: "remove", phones: ["573101234567"] });
+    expect(parseStaffCommand("admins")).toEqual({ action: "staff", op: "list", phones: [] });
+  });
+
+  it("adds an admin for today and lists them", async () => {
+    const { ctrl, last } = make();
+    await ctrl.handle("admin 310 123 4567", "573009990000");
+    expect(effectiveStaff(["573009990000"], now)).toEqual(["573009990000", "573101234567"]);
+    expect(last()).toContain("+573101234567");
+    await ctrl.handle("admins", "573009990000");
+    expect(last()).toContain("+573009990000");
+    expect(last()).toContain("+573101234567");
+    await ctrl.handle("estado", "573009990000");
+    expect(last()).toContain("+573101234567");
+    resetSettings();
+  });
+
+  it("refuses a number that is not a Colombian mobile", async () => {
+    const { ctrl, last } = make();
+    await ctrl.handle("admin 31012345", "573009990000");
+    expect(last()).toContain("no parece un celular");
+    expect(effectiveStaff(["573009990000"], now)).toEqual(["573009990000"]);
+  });
+
+  it("removes an admin of the day but never a fixed one", async () => {
+    const { ctrl, last } = make();
+    await ctrl.handle("admin 3101234567", "573009990000");
+    await ctrl.handle("admin quitar 3101234567", "573009990000");
+    expect(effectiveStaff(["573009990000"], now)).toEqual(["573009990000"]);
+    await ctrl.handle("admin quitar 3009990000", "573009990000");
+    expect(last()).toContain("fijo");
+    resetSettings();
+  });
+});

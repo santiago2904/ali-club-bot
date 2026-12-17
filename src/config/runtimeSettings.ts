@@ -14,6 +14,10 @@ export interface RuntimeSettings {
   couriers?: string[] | null;
   /** Epoch ms (next midnight) when today's courier stops being the courier. */
   courierUntil?: number | null;
+  /** Admins added for today on top of the fixed ones (busy days need more hands). */
+  extraStaff?: string[];
+  /** Epoch ms (next midnight) when today's extra admins stop being admins. */
+  extraStaffUntil?: number | null;
 }
 
 const defaults = (): RuntimeSettings => ({ deliveryEnabled: true, deliveryResumeAt: null, botEnabled: true });
@@ -47,6 +51,8 @@ export function hydrateSettings(raw: unknown): void {
   // Snapshots written before several couriers were supported.
   else if (typeof r.courier === "string") next.couriers = [r.courier];
   if (typeof r.courierUntil === "number") next.courierUntil = r.courierUntil;
+  if (Array.isArray(r.extraStaff) && r.extraStaff.every((c) => typeof c === "string")) next.extraStaff = r.extraStaff as string[];
+  if (typeof r.extraStaffUntil === "number") next.extraStaffUntil = r.extraStaffUntil;
   state = next;
 }
 
@@ -103,4 +109,25 @@ export function effectiveCouriers(configured?: string, now: Date = new Date()): 
   // Expired: nobody, rather than yesterday's couriers or a stale default.
   if (state.couriers && state.courierUntil && now.getTime() >= state.courierUntil) return [];
   return state.couriers ?? [];
+}
+
+/** Today's extra admins; empty once midnight passes. */
+export function extraStaff(now: Date = new Date()): string[] {
+  if (!state.extraStaff || !state.extraStaffUntil || now.getTime() >= state.extraStaffUntil) return [];
+  return state.extraStaff;
+}
+
+export function addStaff(phones: string[], now: Date = new Date()): void {
+  const midnight = new Date(now);
+  midnight.setHours(24, 0, 0, 0);
+  update({ extraStaff: [...new Set([...extraStaff(now), ...phones])], extraStaffUntil: midnight.getTime() });
+}
+
+export function removeStaff(phones: string[], now: Date = new Date()): void {
+  update({ extraStaff: extraStaff(now).filter((p) => !phones.includes(p)) });
+}
+
+/** Fixed admins plus today's extras: everyone who gets orders and can run commands right now. */
+export function effectiveStaff(configured: string[], now: Date = new Date()): string[] {
+  return [...new Set([...configured, ...extraStaff(now)])];
 }

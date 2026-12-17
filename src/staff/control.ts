@@ -3,7 +3,7 @@ import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
 import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
-import { deliveryResumeText, effectiveCouriers, setCouriers } from "../config/runtimeSettings";
+import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, removeStaff, setCouriers } from "../config/runtimeSettings";
 import { OrderService } from "../orders/orderService";
 import { contactLabel, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 
@@ -13,6 +13,7 @@ export type StaffCommand =
   | { action: "delivered"; orderNumber: number }
   | { action: "delivery"; on: boolean; until?: { h: number; m: number } }
   | { action: "courier"; phones: string[] | null }
+  | { action: "staff"; op: "add" | "remove" | "list"; phones: string[] }
   | { action: "status" }
   | { action: "bot"; on: boolean; phone?: string };
 
@@ -36,6 +37,7 @@ function parsePhones(raw: string): string[] {
   }
   return out;
 }
+const STAFF_RE = /^admins?(?:\s+(quitar|sacar|borrar|eliminar))?(?:\s+([\d\s+,;\/y-]{7,80}))?$/i;
 const STATUS_RE = /^estado$/i;
 
 /** Colombian mobiles are typed without the country code. */
@@ -56,6 +58,11 @@ export function parseStaffCommand(text: string): StaffCommand | null {
   const delivered = DELIVERED_RE.exec(t);
   if (delivered) return { action: "delivered", orderNumber: Number(delivered[1]) };
   if (STATUS_RE.test(t)) return { action: "status" };
+  const staff = STAFF_RE.exec(t);
+  if (staff && (staff[2] || !staff[1])) {
+    const phones = staff[2] ? parsePhones(staff[2]) : [];
+    return { action: "staff", op: staff[1] ? "remove" : phones.length ? "add" : "list", phones };
+  }
   const courier = COURIER_RE.exec(t);
   if (courier) return { action: "courier", phones: /\d/.test(courier[1]) ? parsePhones(courier[1]) : null };
   const delivery = DELIVERY_RE.exec(t);
@@ -129,7 +136,40 @@ export class StaffController {
           `🤖 Bot: ${isBotEnabled() ? "ACTIVO" : "APAGADO (bot on para activar)"}`,
           `🛵 Domicilios: ${isDeliveryEnabled(now) ? "ACTIVOS" : resume ? `APAGADOS hasta las ${resume}` : "APAGADOS (domicilio on para activar)"}`,
           `👤 Domiciliarios: ${couriers.length ? couriers.map((c) => `+${c}`).join(", ") : "ninguno (domiciliario <número> para asignar)"}`,
+          `🧑‍🍳 Admins extra de hoy: ${extraStaff(now).map((c) => `+${c}`).join(", ") || "ninguno (admin <número> para agregar)"}`,
         ].join("\n"),
+      );
+      return true;
+    }
+
+    if (cmd.action === "staff") {
+      const now = this.config?.now() ?? new Date();
+      const fixed = (this.config?.staffChatIds ?? []).filter((p) => !extraStaff(now).includes(p));
+      const fmt = (l: string[]) => l.map((p) => `+${p}`).join(", ");
+      const listing = () => `Fijos: ${fmt(fixed) || "ninguno"}\nDe hoy: ${fmt(extraStaff(now)) || "ninguno"}`;
+      if (cmd.op === "list") {
+        await this.whatsapp.sendText(reviewedBy, `🧑‍🍳 Admins\n${listing()}\n\nAgregar: admin <número>\nQuitar: admin quitar <número>`);
+        return true;
+      }
+      // An admin sees customer data and can approve orders: a mistyped number must not get in.
+      const bad = cmd.phones.find((p) => !/^573\d{9}$/.test(p));
+      if (bad) {
+        await this.whatsapp.sendText(reviewedBy, `⚠️ +${bad} no parece un celular colombiano (10 dígitos que empiezan por 3). No cambié los admins. Ejemplo: admin 3001234567`);
+        return true;
+      }
+      if (cmd.op === "remove") {
+        const locked = cmd.phones.filter((p) => fixed.includes(p));
+        removeStaff(cmd.phones, now);
+        await this.whatsapp.sendText(
+          reviewedBy,
+          `${locked.length ? `⚠️ ${fmt(locked)} es admin fijo y no se quita desde el chat.\n` : ""}🧑‍🍳 Admins ahora\n${listing()}`,
+        );
+        return true;
+      }
+      addStaff(cmd.phones.filter((p) => !fixed.includes(p)), now);
+      await this.whatsapp.sendText(
+        reviewedBy,
+        `🧑‍🍳 Listo: ${fmt(cmd.phones)} es admin hasta la medianoche. Le llegan los pedidos y puede aprobar, rechazar y usar los comandos. Revisa que el número esté bien.\n${listing()}\nPara quitarlo: admin quitar <número>`,
       );
       return true;
     }

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
-  deliveryResumeText, effectiveCouriers, hydrateSettings, onSettingsChange, resetSettings,
+  deliveryResumeText, effectiveCouriers, effectiveStaff, addStaff, removeStaff, hydrateSettings, onSettingsChange, resetSettings,
   setCouriers, snapshotSettings,
 } from "./runtimeSettings";
 import { isDeliveryEnabled, setDeliveryEnabled } from "./delivery";
@@ -76,5 +76,25 @@ describe("runtime settings", () => {
     hydrateSettings({ deliveryEnabled: "nope", couriers: 5 } as any);
     expect(isDeliveryEnabled(at(20))).toBe(true);
     expect(effectiveCouriers("57111")).toEqual(["57111"]);
+  });
+
+  it("extra admins of the day join the fixed ones until midnight, and survive a restart", () => {
+    expect(effectiveStaff(["57111"], at(18))).toEqual(["57111"]);
+    addStaff(["573101234567", "57111"], at(18));
+    addStaff(["573001234567"], at(19));
+    expect(effectiveStaff(["57111"], at(23, 59))).toEqual(["57111", "573101234567", "573001234567"]);
+    const snapshot = JSON.parse(JSON.stringify(snapshotSettings()));
+    resetSettings();
+    hydrateSettings(snapshot);
+    expect(effectiveStaff(["57111"], at(20))).toHaveLength(3);
+    removeStaff(["573001234567"], at(20));
+    expect(effectiveStaff(["57111"], at(20))).toEqual(["57111", "573101234567"]);
+    expect(effectiveStaff(["57111"], new Date(2026, 11, 17, 0, 0))).toEqual(["57111"]);
+  });
+
+  it("an admin added the next day does not bring back yesterday's", () => {
+    addStaff(["573101234567"], at(18));
+    addStaff(["573001234567"], new Date(2026, 11, 17, 17, 0));
+    expect(effectiveStaff([], new Date(2026, 11, 17, 18, 0))).toEqual(["573001234567"]);
   });
 });

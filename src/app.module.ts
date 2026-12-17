@@ -19,13 +19,17 @@ import { AnthropicReceiptChecker, RECEIPT_CHECKER } from "./agent/receiptChecker
 import { Orchestrator } from "./agent/orchestrator";
 import { StaffController } from "./staff/control";
 import { BOT_CONFIG, type BotConfig } from "./bot/botConfig";
+import { effectiveStaff } from "./config/runtimeSettings";
 import { VERIFY_TOKEN, WebhookController } from "./bot/webhook.controller";
 import { APP_SECRET, WhatsAppSignatureGuard } from "./bot/whatsappSignature.guard";
 
 const env = getEnv();
 
 const botConfig: BotConfig = {
-  staffChatIds: env.STAFF_CHAT_ID,
+  // Read on every use: admins added from the chat ("admin <número>") count at once.
+  get staffChatIds() {
+    return effectiveStaff(env.STAFF_CHAT_ID);
+  },
   courierChatId: env.COURIER_CHAT_ID,
   qrImagePath: env.QR_IMAGE_PATH,
   allowedSenders: env.ALLOWED_SENDERS,
