@@ -6,6 +6,7 @@ import { FakeWhatsAppClient } from "../whatsapp/client";
 import { PICKUP_ADDRESS, PICKUP_ZONE, type OrderDraft } from "../domain/order";
 import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { isBotPaused, resetBotPause } from "../bot/botPause";
+import { resetSettings } from "../config/runtimeSettings";
 
 function draft(): OrderDraft {
   return {
@@ -152,6 +153,55 @@ describe("bot on/off commands", () => {
     expect(await isBotPaused("57300", new Date(), async () => null)).toBe(false);
     expect(wa.sent.filter((m) => m.to === "cocina").length).toBe(2);
     resetBotPause();
+  });
+});
+
+describe("courier of the day and delivery hours", () => {
+  it("parses the commands", () => {
+    expect(parseStaffCommand("domiciliario 300 123 4567")).toEqual({ action: "courier", phone: "573001234567" });
+    expect(parseStaffCommand("Domiciliario ninguno")).toEqual({ action: "courier", phone: null });
+    expect(parseStaffCommand("domicilio off hasta 10pm")).toEqual({ action: "delivery", on: false, until: { h: 22, m: 0 } });
+    expect(parseStaffCommand("domicilio off hasta las 9:30 pm")).toEqual({ action: "delivery", on: false, until: { h: 21, m: 30 } });
+    expect(parseStaffCommand("domicilio off hasta 22:15")).toEqual({ action: "delivery", on: false, until: { h: 22, m: 15 } });
+    expect(parseStaffCommand("estado")).toEqual({ action: "status" });
+  });
+
+  it("domiciliario <número> makes that person receive the next approved order", async () => {
+    resetSettings();
+    const orders = new OrderService(new MemoryOrderRepository());
+    const wa = new FakeWhatsAppClient();
+    const ctrl = new StaffController(orders, wa, { staffChatIds: ["cocina"], courierChatId: "57999", qrImagePath: "/qr.png", allowedSenders: "*", now: () => new Date(2026, 11, 16, 18, 0) });
+    await ctrl.handle("domiciliario 3001234567", "cocina");
+    const order = await orders.confirm("57300", draft(), "cash");
+    await ctrl.handle(`aprobar #${order.number}`, "cocina");
+    expect(wa.sent.some((m) => m.to === "573001234567" && m.kind === "template")).toBe(true);
+    expect(wa.sent.some((m) => m.to === "57999")).toBe(false);
+    resetSettings();
+  });
+
+  it("domicilio off hasta 10pm switches delivery off and says when it returns", async () => {
+    resetSettings();
+    const wa = new FakeWhatsAppClient();
+    const now = new Date(2026, 11, 16, 18, 0);
+    const ctrl = new StaffController(new OrderService(new MemoryOrderRepository()), wa, { staffChatIds: ["cocina"], qrImagePath: "/qr.png", allowedSenders: "*", now: () => now });
+    await ctrl.handle("domicilio off hasta 10pm", "cocina");
+    expect(isDeliveryEnabled(new Date(2026, 11, 16, 21, 0))).toBe(false);
+    expect(isDeliveryEnabled(new Date(2026, 11, 16, 22, 0))).toBe(true);
+    const msg = wa.sent.find((m) => m.to === "cocina");
+    expect(msg && msg.kind === "text" && msg.text).toContain("10:00 p.m.");
+    resetSettings();
+  });
+
+  it("estado reports the current switches", async () => {
+    resetSettings();
+    const wa = new FakeWhatsAppClient();
+    const ctrl = new StaffController(new OrderService(new MemoryOrderRepository()), wa, { staffChatIds: ["cocina"], courierChatId: "573009998877", qrImagePath: "/qr.png", allowedSenders: "*", now: () => new Date(2026, 11, 16, 18, 0) });
+    await ctrl.handle("estado", "cocina");
+    const msg = wa.sent.find((m) => m.to === "cocina");
+    const text = msg && msg.kind === "text" ? msg.text : "";
+    expect(text).toContain("Bot: ACTIVO");
+    expect(text).toContain("Domicilios: ACTIVOS");
+    expect(text).toContain("+573009998877");
   });
 });
 

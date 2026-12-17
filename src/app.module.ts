@@ -8,6 +8,7 @@ import { SESSION_STORE } from "./sessions/sessionStore";
 import { PrismaSessionStore } from "./sessions/prismaSessionStore";
 import { CLOSED_HOURS_CONTACTS, PrismaClosedHoursContacts } from "./sessions/closedHoursContacts";
 import { ReopenNotifier } from "./bot/reopenNotifier";
+import { RuntimeSettingsLoader } from "./config/runtimeSettingsLoader";
 import { PROOF_STORAGE } from "./storage/proofStorage";
 import { LocalProofStorage } from "./storage/localProofStorage";
 import { WHATSAPP_CLIENT } from "./whatsapp/client";
@@ -42,6 +43,7 @@ const botConfig: BotConfig = {
     { provide: SESSION_STORE, useFactory: (prisma: PrismaClient) => new PrismaSessionStore(prisma), inject: [PrismaClient] },
     { provide: CLOSED_HOURS_CONTACTS, useFactory: (prisma: PrismaClient) => new PrismaClosedHoursContacts(prisma), inject: [PrismaClient] },
     ReopenNotifier,
+    { provide: RuntimeSettingsLoader, useFactory: (prisma: PrismaClient) => new RuntimeSettingsLoader(prisma), inject: [PrismaClient] },
     { provide: PROOF_STORAGE, useFactory: () => new LocalProofStorage(env.PROOF_DIR) },
     { provide: WHATSAPP_CLIENT, useFactory: () => new KapsoWhatsAppClient(env.KAPSO_API_KEY, env.WHATSAPP_PHONE_NUMBER_ID) },
     { provide: LLM_CLIENT, useFactory: () => new AnthropicLlmClient(env.ANTHROPIC_API_KEY) },

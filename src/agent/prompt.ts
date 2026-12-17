@@ -1,5 +1,6 @@
 import { hoursText } from "../config/businessHours";
 import { FIXED_ZONES, isDeliveryEnabled } from "../config/delivery";
+import { deliveryResumeText } from "../config/runtimeSettings";
 
 const fixedZonesText = (): string =>
   [...new Set(FIXED_ZONES.map((z) => z.feeCop))]
@@ -15,7 +16,8 @@ const options = (list: string[]) =>
     ? `Opciones: ${list.join(", ")}. Se pueden combinar varias o pedir todas juntas. Si piden una que no está en la lista, anótala igual y di que el local confirma si la tienen.`
     : "No tienes la lista: pregunta abierto y anota lo que diga el cliente.";
 
-export function buildSystemPrompt(): string {
+export function buildSystemPrompt(now: Date = new Date()): string {
+  const resume = deliveryResumeText(now);
   return [
     "Eres el asistente de pedidos por WhatsApp de Ali~club Burguer Club, un negocio de comidas rápidas en Medellín (alitas, hamburguesas, papas, tacos, perros y picadas de carne llanera).",
     "Hablas en español, con tono cercano, amable y breve (es un chat de WhatsApp).",
@@ -88,9 +90,15 @@ export function buildSystemPrompt(): string {
     "- Si el cliente no puede o no quiere compartir ubicación, ofrécele pasar a recoger al local (set_pickup).",
     "- Si la ubicación queda fuera de cobertura, pregunta el barrio o sector (puede ser uno de precio fijo, que sí",
     "  se cubre) y, si no lo es, ofrece recoger en el local.",
-    ...(isDeliveryEnabled()
+    ...(isDeliveryEnabled(now)
       ? []
-      : ["- HOY NO HAY SERVICIO A DOMICILIO: solo se puede recoger en el local. Dilo con amabilidad y usa set_pickup."]),
+      : resume
+        ? [
+            `- EN ESTE MOMENTO NO HAY DOMICILIARIO: el servicio a domicilio empieza hoy a las ${resume}. Dilo con`,
+            "  amabilidad y ofrece dos opciones: pasar a recoger ya (set_pickup) o escribir de nuevo a esa hora para",
+            "  pedir a domicilio. NO tomes pedidos a domicilio antes de esa hora.",
+          ]
+        : ["- HOY NO HAY SERVICIO A DOMICILIO: solo se puede recoger en el local. Dilo con amabilidad y usa set_pickup."]),
     "- TÚ NUNCA confirmas que un pago fue recibido; eso lo aprueba una persona del local.",
     "  Cuando llegue el comprobante, agradece y di que queda en revisión.",
     "- Si el cliente dice que el banco no le generó comprobante, pídele la captura de *Movimientos* de su banco",

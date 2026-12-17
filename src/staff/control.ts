@@ -2,7 +2,8 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
 import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
-import { setBotEnabled, setChatBot } from "../bot/botPause";
+import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
+import { deliveryResumeText, effectiveCourier, setCourier } from "../config/runtimeSettings";
 import { OrderService } from "../orders/orderService";
 import { WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 
@@ -10,14 +11,24 @@ export type StaffCommand =
   | { action: "approve" | "reject"; orderNumber: number; reason?: string }
   | { action: "ready"; orderNumber: number }
   | { action: "delivered"; orderNumber: number }
-  | { action: "delivery"; on: boolean }
+  | { action: "delivery"; on: boolean; until?: { h: number; m: number } }
+  | { action: "courier"; phone: string | null }
+  | { action: "status" }
   | { action: "bot"; on: boolean; phone?: string };
 
 const RE = /^(aprobar|rechazar)\s+#?(\d+)\s*(.*)$/i;
 const READY_RE = /^listo\s+#?(\d+)$/i;
 const DELIVERED_RE = /^entregad[oa]\s+#?(\d+)$/i;
 const BOT_RE = /^bot\s+(on|off)(?:\s+(\+?[\d\s-]{7,20}))?$/i;
-const DELIVERY_RE = /^domicilios?\s+(on|off|si|sí|no)$/i;
+const DELIVERY_RE = /^domicilios?\s+(on|off|si|sí|no)(?:\s+hasta(?:\s+las?)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.?\s?m\.?|p\.?\s?m\.?)?)?$/i;
+const COURIER_RE = /^domiciliario\s+(ninguno|nadie|\+?[\d\s-]{7,20})$/i;
+const STATUS_RE = /^estado$/i;
+
+/** Colombian mobiles are typed without the country code. */
+function normalizePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  return digits.length === 10 ? `57${digits}` : digits;
+}
 
 export function parseStaffCommand(text: string): StaffCommand | null {
   const t = text.trim();
@@ -25,15 +36,26 @@ export function parseStaffCommand(text: string): StaffCommand | null {
   if (ready) return { action: "ready", orderNumber: Number(ready[1]) };
   const bot = BOT_RE.exec(t);
   if (bot) {
-    const digits = (bot[2] ?? "").replace(/\D/g, "");
-    // Colombian mobiles are typed without the country code.
-    const phone = digits.length === 10 ? `57${digits}` : digits;
+    const phone = normalizePhone(bot[2] ?? "");
     return { action: "bot", on: bot[1].toLowerCase() === "on", ...(phone ? { phone } : {}) };
   }
   const delivered = DELIVERED_RE.exec(t);
   if (delivered) return { action: "delivered", orderNumber: Number(delivered[1]) };
+  if (STATUS_RE.test(t)) return { action: "status" };
+  const courier = COURIER_RE.exec(t);
+  if (courier) return { action: "courier", phone: /^\D+$/.test(courier[1]) ? null : normalizePhone(courier[1]) };
   const delivery = DELIVERY_RE.exec(t);
-  if (delivery) return { action: "delivery", on: /^(on|si|sí)$/i.test(delivery[1]) };
+  if (delivery) {
+    const on = /^(on|si|sí)$/i.test(delivery[1]);
+    if (on || delivery[2] === undefined) return { action: "delivery", on };
+    let h = Number(delivery[2]);
+    const m = Number(delivery[3] ?? 0);
+    const suffix = (delivery[4] ?? "").toLowerCase().replace(/[^apm]/g, "");
+    // The shop only works evenings: a bare "10" means 10 p.m.
+    if (suffix === "pm" ? h < 12 : suffix === "" && h < 12) h += 12;
+    if (suffix === "am" && h === 12) h = 0;
+    return { action: "delivery", on, until: { h, m } };
+  }
   const m = RE.exec(t);
   if (!m) return null;
   const action = m[1].toLowerCase() === "aprobar" ? "approve" : "reject";
@@ -83,13 +105,50 @@ export class StaffController {
       return true;
     }
 
-    if (cmd.action === "delivery") {
-      setDeliveryEnabled(cmd.on);
+    if (cmd.action === "status") {
+      const now = this.config?.now() ?? new Date();
+      const resume = deliveryResumeText(now);
+      const courier = effectiveCourier(this.config?.courierChatId);
       await this.whatsapp.sendText(
         reviewedBy,
-        isDeliveryEnabled()
+        [
+          `🤖 Bot: ${isBotEnabled() ? "ACTIVO" : "APAGADO (bot on para activar)"}`,
+          `🛵 Domicilios: ${isDeliveryEnabled(now) ? "ACTIVOS" : resume ? `APAGADOS hasta las ${resume}` : "APAGADOS (domicilio on para activar)"}`,
+          `👤 Domiciliario: ${courier ? `+${courier}` : "ninguno (domiciliario <número> para asignar)"}`,
+        ].join("\n"),
+      );
+      return true;
+    }
+
+    if (cmd.action === "courier") {
+      setCourier(cmd.phone);
+      await this.whatsapp.sendText(
+        reviewedBy,
+        cmd.phone
+          ? `👤 Domiciliario de hoy: +${cmd.phone}. Le llegarán los pedidos a domicilio que se aprueben.`
+          : "👤 Sin domiciliario asignado: los pedidos aprobados no le avisan a nadie. Para asignar: domiciliario <número>",
+      );
+      return true;
+    }
+
+    if (cmd.action === "delivery") {
+      const now = this.config?.now() ?? new Date();
+      let resumeAt: Date | undefined;
+      if (!cmd.on && cmd.until) {
+        resumeAt = new Date(now);
+        resumeAt.setHours(cmd.until.h, cmd.until.m, 0, 0);
+        // An hour already past means "after midnight".
+        if (resumeAt <= now) resumeAt.setDate(resumeAt.getDate() + 1);
+      }
+      setDeliveryEnabled(cmd.on, resumeAt);
+      const resume = deliveryResumeText(now);
+      await this.whatsapp.sendText(
+        reviewedBy,
+        cmd.on
           ? "🛵 Domicilios ACTIVADOS. El bot vuelve a ofrecer domicilio."
-          : "🚫 Domicilios DESACTIVADOS. El bot solo ofrece recoger en el local. Para reactivar escribe: domicilio on",
+          : resume
+            ? `🚫 Domicilios APAGADOS hasta las ${resume}. Mientras tanto el bot solo ofrece recoger, y a esa hora vuelve a ofrecer domicilio. Para reactivar antes: domicilio on`
+            : "🚫 Domicilios DESACTIVADOS. El bot solo ofrece recoger en el local. Para reactivar escribe: domicilio on",
       );
       return true;
     }
@@ -173,7 +232,7 @@ export class StaffController {
   }
 
   private async notifyCourier(order: Order): Promise<boolean> {
-    const courier = this.config?.courierChatId;
+    const courier = effectiveCourier(this.config?.courierChatId);
     if (!courier) return false;
     const cop = (n: number) => `$${n.toLocaleString("es-CO")}`;
     const charge =

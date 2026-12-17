@@ -3,7 +3,7 @@
  * - a person from the shop wrote in that chat recently (they are handling it), or
  * - staff switched the bot off, for everyone ("bot off") or for one chat ("bot off <number>").
  *
- * lazy: switches live in memory and reset when the bot restarts; persist them if that hurts.
+ * The global switch is stored (runtimeSettings). lazy: per-chat switches live in memory and reset on restart.
  */
 
 /**
@@ -12,18 +12,19 @@
  */
 export const HUMAN_PAUSE_MS = 10 * 60_000;
 
-let botEnabled = true;
+import { botEnabled as globalBotEnabled, setBot } from "../config/runtimeSettings";
+
 /** Chats silenced by hand. */
 const chatOff = new Set<string>();
 /** "bot on <number>": human messages before this moment no longer pause that chat. */
 const chatResumedAt = new Map<string, number>();
 
 export function setBotEnabled(on: boolean): void {
-  botEnabled = on;
+  setBot(on);
 }
 
 export function isBotEnabled(): boolean {
-  return botEnabled;
+  return globalBotEnabled();
 }
 
 export function setChatBot(phone: string, on: boolean, now: Date): void {
@@ -37,7 +38,7 @@ export function setChatBot(phone: string, on: boolean, now: Date): void {
 }
 
 export function resetBotPause(): void {
-  botEnabled = true;
+  setBot(true);
   chatOff.clear();
   chatResumedAt.clear();
 }
@@ -53,7 +54,7 @@ export function isAutoReply(text: string): boolean {
 export type HumanReplyLookup = (phone: string, since: Date) => Promise<Date | null>;
 
 export async function isBotPaused(phone: string, now: Date, lastHumanReplyAt: HumanReplyLookup): Promise<boolean> {
-  if (!botEnabled || chatOff.has(phone)) return true;
+  if (!globalBotEnabled() || chatOff.has(phone)) return true;
   let last: Date | null;
   try {
     last = await lastHumanReplyAt(phone, new Date(now.getTime() - HUMAN_PAUSE_MS));

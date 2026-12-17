@@ -13,6 +13,7 @@ import { TOOL_DEFS, runTool, type ToolContext } from "./tools";
 import { isOpen, hoursText } from "../config/businessHours";
 import { findProductByRetailerId } from "../config/menu";
 import { isDeliveryEnabled, isFixedZone, quoteDelivery } from "../config/delivery";
+import { deliveryResumeText } from "../config/runtimeSettings";
 import type { CatalogOrderItem } from "../whatsapp/webhook";
 import type { Session } from "../sessions/sessionStore";
 
@@ -236,7 +237,13 @@ export class Orchestrator {
           : `¿Te lo enviamos a la misma dirección de antes (*${prev.deliveryAddress}*, domicilio ${cop(prev.deliveryFeeCop)})? Responde *sí*, comparte otra ubicación 📍 o escribe «recojo».`,
       );
     } else if (!session.draft.zone && !isDeliveryEnabled()) {
-      await this.whatsapp.sendText(phone, "Hoy no tenemos servicio a domicilio 🙏 pero puedes *pasar a recoger* tu pedido al local. ¿Te lo dejamos para recoger? Si sí, dime tu *nombre*.");
+      const resume = deliveryResumeText(this.config.now());
+      await this.whatsapp.sendText(
+        phone,
+        resume
+          ? `En este momento no tenemos domiciliario 🙏 el servicio a domicilio empieza a las *${resume}*. Puedes *pasar a recoger* tu pedido al local ya, o escribirnos a esa hora. ¿Te lo dejamos para recoger? Si sí, dime tu *nombre*.`
+          : "Hoy no tenemos servicio a domicilio 🙏 pero puedes *pasar a recoger* tu pedido al local. ¿Te lo dejamos para recoger? Si sí, dime tu *nombre*.",
+      );
     } else if (!session.draft.zone) {
       await this.whatsapp.sendLocationRequest(phone, "Para calcular el domicilio, compártenos tu ubicación con el botón de abajo 📍\nSi prefieres *pasar a recoger* al local, escríbeme «recojo».");
     } else if (isPickup(session.draft) && !session.draft.customerName) {

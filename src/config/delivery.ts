@@ -1,3 +1,5 @@
+import { deliveryEnabledAt, setDelivery } from "./runtimeSettings";
+
 // Store pin: ALI CLUB, San Javier, Medellín (from Google Maps).
 export const STORE_LOCATION = { lat: 6.2514348, lng: -75.621668 };
 
@@ -14,11 +16,11 @@ const FEE_BANDS: { maxKm: number; feeCop: number }[] = [
 ];
 
 // Staff switches delivery off for the day ("domicilio off") when there is no courier.
-// lazy: in-memory, resets to ON when the bot restarts; persist it if restarts become common.
-let deliveryEnabled = true;
-export const isDeliveryEnabled = (): boolean => deliveryEnabled;
-export function setDeliveryEnabled(on: boolean): void {
-  deliveryEnabled = on;
+// Stored in runtimeSettings, so it survives restarts.
+export const isDeliveryEnabled = (now: Date = new Date()): boolean => deliveryEnabledAt(now);
+/** `resumeAt`: delivery comes back by itself at that time (e.g. the courier arrives at 10 p.m.). */
+export function setDeliveryEnabled(on: boolean, resumeAt?: Date): void {
+  setDelivery(on, resumeAt);
 }
 
 // Sectors with a fixed fee (owner, 16 Dec 2026): stairs and hills make the distance rule wrong there.

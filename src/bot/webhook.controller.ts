@@ -6,6 +6,7 @@ import { StaffController, parseStaffCommand } from "../staff/control";
 import { BOT_CONFIG, type BotConfig } from "./botConfig";
 import { WhatsAppSignatureGuard } from "./whatsappSignature.guard";
 import { isBotPaused } from "./botPause";
+import { effectiveCourier } from "../config/runtimeSettings";
 import { WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 
 export const VERIFY_TOKEN = Symbol("VerifyToken");
@@ -70,7 +71,7 @@ export class WebhookController {
               await this.staff.handle(msg.text, msg.from);
               return;
             }
-          } else if (msg.from === this.config.courierChatId && msg.kind === "text") {
+          } else if (msg.from === effectiveCourier(this.config.courierChatId) && msg.kind === "text") {
             // The courier can only report a delivery.
             if (parseStaffCommand(msg.text)?.action === "delivered") {
               await this.staff.handle(msg.text, msg.from);

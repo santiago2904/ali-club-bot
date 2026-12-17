@@ -41,3 +41,9 @@ model ClosedHoursContact {
   phone         String   @id
   lastMessageAt DateTime
 }
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
