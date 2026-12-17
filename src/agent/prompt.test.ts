@@ -47,6 +47,7 @@ describe("buildSystemPrompt", () => {
     const p = buildSystemPrompt();
     expect(p).toContain("20 de Julio");
     expect(p).toContain("https://maps.app.goo.gl/fa5jJp7zReqm4swb8");
+    expect(p).toContain("Cra. 109 #39-28");
   });
 
   it("teaches how customers really order sauces: bathed, on the side, and by portions", () => {

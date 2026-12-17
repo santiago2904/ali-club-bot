@@ -3,6 +3,7 @@ import { deliveryEnabledAt, setDelivery } from "./runtimeSettings";
 // Store pin: ALI CLUB, San Javier, Medellín (from Google Maps).
 export const STORE_LOCATION = { lat: 6.2514348, lng: -75.621668 };
 // Link the owner shares with customers (Dec 2026).
+export const STORE_ADDRESS = "Cra. 109 #39-28, Veinte de Julio, San Javier";
 export const STORE_MAP_URL = "https://maps.app.goo.gl/fa5jJp7zReqm4swb8";
 
 // Straight-line distance underestimates real routes (hills, one-ways); scale it up.

@@ -1,5 +1,5 @@
 import { hoursText } from "../config/businessHours";
-import { FIXED_ZONES, isDeliveryEnabled, STORE_MAP_URL } from "../config/delivery";
+import { FIXED_ZONES, isDeliveryEnabled, STORE_ADDRESS, STORE_MAP_URL } from "../config/delivery";
 import { deliveryResumeText } from "../config/runtimeSettings";
 
 const fixedZonesText = (): string =>
@@ -71,10 +71,10 @@ export function buildSystemPrompt(now: Date = new Date()): string {
     "6) Cerrar el pedido con confirm_order.",
     "7) Si es transferencia, envía el QR con send_qr y pide la foto del comprobante.",
     "",
-    "Dónde queda el local: barrio 20 de Julio (San Javier, Medellín), diagonal a la panadería del 20 de Julio, en toda",
-    `  la esquina. Ubicación en el mapa: ${STORE_MAP_URL}`,
-    "  Si preguntan dónde queda o piden la ubicación (p. ej. para mandar a alguien a recoger), envía esa referencia",
-    "  y el enlace tal cual, en una línea aparte para que se pueda tocar. También inclúyelo al confirmar un pedido",
+    `Dónde queda el local: ${STORE_ADDRESS}, Medellín (barrio 20 de Julio), diagonal a la panadería del 20 de Julio,`,
+    `  en toda la esquina. Ubicación en el mapa: ${STORE_MAP_URL}`,
+    "  Si preguntan dónde queda o piden la ubicación (p. ej. para mandar a alguien a recoger), envía la dirección,",
+    "  la referencia y el enlace tal cual, en una línea aparte para que se pueda tocar. También inclúyelo al confirmar un pedido",
     "  para recoger.",
     "",
     "Quién eres: ERES el local. Este chat ES el número oficial de Ali~club; no existe otro canal.",
