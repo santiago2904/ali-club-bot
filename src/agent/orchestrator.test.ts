@@ -1,4 +1,5 @@
 import { buildSystemPrompt } from "./prompt";
+import { noteStaffInbound, resetStaffWindow } from "../bot/staffWindow";
 import { setDeliveryEnabled } from "../config/delivery";
 import { describe, it, expect } from "vitest";
 import { Orchestrator, greetingName } from "./orchestrator";
@@ -313,7 +314,9 @@ describe("lessons from the first night open", () => {
     expect(whatsapp.sent.filter((m) => m.kind === "text" && m.text.includes("¡Recibido!"))).toHaveLength(1);
   });
 
-  it("sends staff the order as a card with buttons, and falls back to the template outside the 24h window", async () => {
+  it("sends staff the card only if they wrote to the bot in the last 24h; otherwise the template", async () => {
+    resetStaffWindow();
+    noteStaffInbound("staff-1", new Date(open.getTime() - 60 * 60 * 1000));
     const orders = new OrderService(new MemoryOrderRepository());
     const store = new MemorySessionStore(); const whatsapp = new FakeWhatsAppClient();
     const orch = new Orchestrator(new ScriptedLlm([]), store, orders, whatsapp, new MemoryProofStorage(), cfg(open));
@@ -322,11 +325,17 @@ describe("lessons from the first night open", () => {
     const card = whatsapp.sent.find((m) => m.to === "staff-1");
     expect(card && card.kind === "buttons" && card.bodyText).toContain("• 1 × Taco mixto");
     expect(card && card.kind === "buttons" && card.buttons).toEqual([{ id: `approve:${order.number}`, title: "Aprobar pedido" }]);
+    // WhatsApp accepts the card outside the window and drops it later, so no error would save us.
     whatsapp.sent.length = 0;
-    whatsapp.sendButtons = async () => { throw new Error("outside 24h window"); };
+    noteStaffInbound("staff-1", new Date(open.getTime() - 25 * 60 * 60 * 1000));
     await orch.notifyStaffPendingReview(order);
     const tpl = whatsapp.sent.find((m) => m.to === "staff-1");
     expect(tpl && tpl.kind === "template" && tpl.name).toBe("pedido_pendiente_revision");
+    // Unknown (never wrote, or the bot restarted): template too.
+    whatsapp.sent.length = 0;
+    resetStaffWindow();
+    await orch.notifyStaffPendingReview(order);
+    expect(whatsapp.sent.find((m) => m.to === "staff-1")?.kind).toBe("template");
   });
 
   it("makes the bot list every product in the summary", () => {

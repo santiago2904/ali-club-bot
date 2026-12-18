@@ -1,4 +1,5 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
+import { staffWindowOpen } from "../bot/staffWindow";
 import { LLM_CLIENT, type LlmClient } from "./llmClient";
 import { SESSION_STORE, type SessionStore } from "../sessions/sessionStore";
 import { OrderService } from "../orders/orderService";
@@ -451,9 +452,9 @@ export class Orchestrator {
   }
 
   private async notifyOneStaff(staff: string, order: Order, params: string[]): Promise<void> {
-    // Preferred: a readable card with buttons. Free-form, so it only works if this staff number wrote in the last 24h.
+    // Preferred: a readable card with buttons. Free-form, so only for staff who wrote to the bot in the last 24h.
     const card = staffOrderCard(order);
-    if (card.length <= 1000) {
+    if (card.length <= 1000 && staffWindowOpen(staff, this.config.now())) {
       try {
         const buttons = [
           { id: `approve:${order.number}`, title: "Aprobar pedido" },

@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Inject, Logger, Optional, Post, Query, Res, UseGuards } from "@nestjs/common";
+import { noteStaffInbound } from "./staffWindow";
 import type { Response } from "express";
 import { parseWebhook } from "../whatsapp/webhook";
 import { Orchestrator } from "../agent/orchestrator";
@@ -62,6 +63,7 @@ export class WebhookController {
         try {
           const isStaff = this.config.staffChatIds.includes(msg.from);
           if (isStaff) {
+            noteStaffInbound(msg.from, this.config.now());
             // Only commands and template buttons are staff actions; anything else is a normal chat.
             if (msg.kind === "button") {
               await this.staff.handleButton(msg.payload, msg.from);
