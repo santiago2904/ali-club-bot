@@ -338,6 +338,10 @@ describe("lessons from the first night open", () => {
     expect(whatsapp.sent.find((m) => m.to === "staff-1")?.kind).toBe("template");
   });
 
+  it("tells the bot to answer plainly that the shop is open", () => {
+    expect(buildSystemPrompt()).toMatch(/Sí, estamos\s+atendiendo ahora/);
+  });
+
   it("makes the bot list every product in the summary", () => {
     expect(buildSystemPrompt()).toMatch(/TODOS los productos, uno por línea/);
   });

@@ -73,12 +73,17 @@ export class WebhookController {
               await this.staff.handle(msg.text, msg.from);
               return;
             }
-          } else if (effectiveCouriers(this.config.courierChatId, this.config.now()).includes(msg.from) && msg.kind === "text") {
-            // The courier can only report a delivery.
-            if (parseStaffCommand(msg.text)?.action === "delivered") {
+          } else if (effectiveCouriers(this.config.courierChatId, this.config.now()).includes(msg.from)) {
+            // The courier can only report a delivery; today's courier is never taken for a customer.
+            if (msg.kind === "text" && parseStaffCommand(msg.text)?.action === "delivered") {
               await this.staff.handle(msg.text, msg.from);
-              return;
+            } else if (msg.kind === "text") {
+              await this.whatsapp?.sendText(
+                msg.from,
+                "Hoy estás como domiciliario de Ali~club. Por aquí solo te llegan los domicilios; al entregar uno escribe: entregado #número. Para lo demás, habla con el local.",
+              );
             }
+            return;
           }
           if (this.config.allowedSenders !== "*" && !this.config.allowedSenders.includes(msg.from)) {
             this.logger.log(`Ignoring message ${msg.messageId} from sender outside ALLOWED_SENDERS`);

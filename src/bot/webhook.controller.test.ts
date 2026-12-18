@@ -77,6 +77,15 @@ describe("POST /webhook routing", () => {
     expect(staff.handle).toHaveBeenCalledTimes(1);
   });
 
+  it("never takes today's courier for a customer", async () => {
+    const orchestrator = { handleText: vi.fn(async () => []) };
+    const staff = { handle: vi.fn(async () => true) };
+    const config: BotConfig = { staffChatIds: ["staff-1"], courierChatId: "courier-1", qrImagePath: "/qr.png", allowedSenders: "*", now: () => new Date() };
+    const ctrl = new WebhookController(orchestrator as any, staff as any, config, "verify-me");
+    await ctrl.receive(textBody("courier-1", "c9", "Oe pero calmadito"));
+    expect(orchestrator.handleText).not.toHaveBeenCalled();
+  });
+
   it("stays quiet in a chat a person from the shop is handling, but still obeys staff commands", async () => {
     resetBotPause();
     const orchestrator = { handleText: vi.fn(async () => []) };
