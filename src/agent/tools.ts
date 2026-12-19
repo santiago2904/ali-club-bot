@@ -1,9 +1,9 @@
-import { CATALOG_ENABLED, getMenu, findProduct } from "../config/menu";
+import { CATALOG_ENABLED, getMenu, findProduct, isSoldOut } from "../config/menu";
 import type { OrderService } from "../orders/orderService";
 import type { Session, SessionStore } from "../sessions/sessionStore";
 import { contactLabel, type WhatsAppClient } from "../whatsapp/client";
 import { calcSubtotalCop, calcTotalCop, emptyDraft, isPickup, PICKUP_ADDRESS, PICKUP_ZONE, itemLabel, statusText, type PaymentMethod } from "../domain/order";
-import { FIXED_ZONES, fixedZoneFee, fixedZoneLabel, isDeliveryEnabled } from "../config/delivery";
+import { findZone, fixedZoneLabel, isDeliveryEnabled } from "../config/delivery";
 
 export interface ToolContext {
   session: Session;
@@ -43,7 +43,7 @@ const ALL_TOOL_DEFS: ToolDef[] = [
   { name: "escalate_to_staff", description: "Avisa a una persona del equipo del local para que atienda al cliente en este mismo chat. Úsala cuando el cliente pide algo que tú no puedes hacer o saber: cuánto falta, por qué se demora, cambiar o cancelar un pedido ya en preparación, un reclamo, o pide hablar con alguien.", input_schema: { type: "object", properties: { reason: { type: "string", description: "Qué necesita el cliente, en una frase clara para el equipo (incluye de qué pedido se trata)." } }, required: ["reason"] } },
   { name: "cancel_order", description: "Cancela un pedido del cliente que aún NO está en preparación (esperando comprobante o en revisión). order es la posición que muestra get_order_status (1, 2, ...); sin order, cancela el más reciente.", input_schema: { type: "object", properties: { order: { type: "integer", minimum: 1 } } } },
   { name: "reuse_last_delivery", description: "Usa para el pedido actual el nombre y la dirección/ubicación del pedido anterior del cliente. Solo cuando el cliente confirme que es a la misma dirección.", input_schema: { type: "object", properties: {} } },
-  { name: "set_delivery_zone", description: "Fija el domicilio cuando el cliente está en uno de los sectores con precio fijo. Ese valor manda sobre el cálculo por distancia y no necesita ubicación.", input_schema: { type: "object", properties: { zone: { type: "string", enum: FIXED_ZONES.map((z) => z.name) } }, required: ["zone"] } },
+  { name: "set_delivery_zone", description: "Fija el domicilio cuando el cliente está en uno de los sectores con precio fijo. Ese valor manda sobre el cálculo por distancia y no necesita ubicación.", input_schema: { type: "object", properties: { zone: { type: "string", description: "Nombre del sector tal como aparece en la lista de precio fijo." } }, required: ["zone"] } },
   { name: "set_pickup", description: "El cliente pasa a recoger el pedido al local: no se pide ubicación ni dirección y no se cobra domicilio.", input_schema: { type: "object", properties: {} } },
   { name: "summarize_order", description: "Devuelve el resumen del pedido con totales.", input_schema: { type: "object", properties: {} } },
   { name: "confirm_order", description: "Confirma el pedido con el método de pago (transfer o cash).", input_schema: { type: "object", properties: { paymentMethod: { type: "string", enum: ["transfer", "cash"] } }, required: ["paymentMethod"] } },
@@ -67,7 +67,7 @@ export async function runTool(
 
   switch (name) {
     case "get_menu": {
-      const lines = getMenu().map((p) => `- ${p.id}: ${p.name} — ${cop(p.priceCop)}`);
+      const lines = getMenu().map((p) => `- ${p.id}: ${p.name} — ${cop(p.priceCop)}${isSoldOut(p.id) ? " (AGOTADO hoy, no se puede pedir)" : ""}`);
       return { result: `Menú:\n${lines.join("\n")}` };
     }
 
@@ -86,6 +86,7 @@ export async function runTool(
     case "add_item": {
       const product = findProduct(String(input.productId));
       if (!product) return { result: `El producto "${input.productId}" no existe en el menú.` };
+      if (isSoldOut(product.id)) return { result: `${product.name} se agotó hoy: NO se agregó. Díselo al cliente y ofrécele otra cosa del menú.` };
       const qty = Number(input.quantity);
       const notes = input.notes ? String(input.notes).trim() : undefined;
       // Same product with other sauces is a different line for the kitchen.
@@ -177,11 +178,14 @@ export async function runTool(
 
     case "set_delivery_zone": {
       if (!isDeliveryEnabled()) return { result: "Hoy no hay servicio a domicilio. Ofrece recoger en el local (set_pickup)." };
-      const name = String(input.zone);
-      const fee = fixedZoneFee(name);
-      if (fee === undefined) {
-        return { result: `"${name}" no es un sector con precio fijo. Pide la ubicación (request_location) para calcular el domicilio por distancia.` };
+      const zone = findZone(String(input.zone));
+      if (!zone) {
+        return { result: `"${input.zone}" no es un sector con precio fijo. Pide la ubicación (request_location) para calcular el domicilio por distancia.` };
       }
+      if (zone.off) {
+        return { result: `Hoy no hay domicilio a ${zone.name} (las motos no están subiendo). Díselo al cliente y ofrécele recoger en el local (set_pickup).` };
+      }
+      const { name, feeCop: fee } = zone;
       if (isPickup(draft)) draft.deliveryAddress = undefined;
       draft.zone = fixedZoneLabel(name);
       draft.deliveryFeeCop = fee;

@@ -18,6 +18,16 @@ export interface RuntimeSettings {
   extraStaff?: string[];
   /** Epoch ms (next midnight) when today's extra admins stop being admins. */
   extraStaffUntil?: number | null;
+  /** Product ids that ran out today. */
+  soldOut?: string[];
+  /** Epoch ms (next midnight): tomorrow the kitchen is stocked again. */
+  soldOutUntil?: number | null;
+  /** Sector fees set from the chat: overrides of the built-in sectors and sectors added later. Kept until changed. */
+  zoneFees?: Record<string, number>;
+  /** Sectors with no delivery today (rain: the bikes cannot get up there). */
+  zonesOff?: string[];
+  /** Epoch ms (next midnight) when today's closed sectors open again. */
+  zonesOffUntil?: number | null;
 }
 
 const defaults = (): RuntimeSettings => ({ deliveryEnabled: true, deliveryResumeAt: null, botEnabled: true });
@@ -53,6 +63,14 @@ export function hydrateSettings(raw: unknown): void {
   if (typeof r.courierUntil === "number") next.courierUntil = r.courierUntil;
   if (Array.isArray(r.extraStaff) && r.extraStaff.every((c) => typeof c === "string")) next.extraStaff = r.extraStaff as string[];
   if (typeof r.extraStaffUntil === "number") next.extraStaffUntil = r.extraStaffUntil;
+  const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((c) => typeof c === "string");
+  if (strings(r.soldOut)) next.soldOut = r.soldOut;
+  if (typeof r.soldOutUntil === "number") next.soldOutUntil = r.soldOutUntil;
+  if (r.zoneFees && typeof r.zoneFees === "object" && Object.values(r.zoneFees).every((v) => typeof v === "number")) {
+    next.zoneFees = r.zoneFees as Record<string, number>;
+  }
+  if (strings(r.zonesOff)) next.zonesOff = r.zonesOff;
+  if (typeof r.zonesOffUntil === "number") next.zonesOffUntil = r.zonesOffUntil;
   state = next;
 }
 
@@ -130,4 +148,41 @@ export function removeStaff(phones: string[], now: Date = new Date()): void {
 /** Fixed admins plus today's extras: everyone who gets orders and can run commands right now. */
 export function effectiveStaff(configured: string[], now: Date = new Date()): string[] {
   return [...new Set([...configured, ...extraStaff(now)])];
+}
+
+const nextMidnight = (now: Date): number => {
+  const d = new Date(now);
+  d.setHours(24, 0, 0, 0);
+  return d.getTime();
+};
+
+/** Product ids that ran out today; empty once midnight passes. */
+export function soldOut(now: Date = new Date()): string[] {
+  if (!state.soldOut || !state.soldOutUntil || now.getTime() >= state.soldOutUntil) return [];
+  return state.soldOut;
+}
+
+export function setSoldOut(ids: string[], out: boolean, now: Date = new Date()): void {
+  const current = soldOut(now);
+  const list = out ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.includes(id));
+  update({ soldOut: list, soldOutUntil: nextMidnight(now) });
+}
+
+export function zoneFees(): Record<string, number> {
+  return state.zoneFees ?? {};
+}
+
+export function setZoneFee(name: string, feeCop: number): void {
+  update({ zoneFees: { ...zoneFees(), [name]: feeCop } });
+}
+
+/** Sectors closed today; empty once midnight passes. */
+export function zonesOff(now: Date = new Date()): string[] {
+  if (!state.zonesOff || !state.zonesOffUntil || now.getTime() >= state.zonesOffUntil) return [];
+  return state.zonesOff;
+}
+
+export function setZoneOff(name: string, off: boolean, now: Date = new Date()): void {
+  const current = zonesOff(now);
+  update({ zonesOff: off ? [...new Set([...current, name])] : current.filter((z) => z !== name), zonesOffUntil: nextMidnight(now) });
 }

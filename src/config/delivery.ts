@@ -1,4 +1,4 @@
-import { deliveryEnabledAt, setDelivery } from "./runtimeSettings";
+import { deliveryEnabledAt, setDelivery, zoneFees, zonesOff } from "./runtimeSettings";
 
 // Store pin: ALI CLUB, San Javier, Medellín (from Google Maps).
 export const STORE_LOCATION = { lat: 6.2514348, lng: -75.621668 };
@@ -54,8 +54,36 @@ export const FIXED_ZONES: { name: string; feeCop: number; hint?: string }[] = [
 
 const FIXED_ZONE_PREFIX = "Sector ";
 
-export function fixedZoneFee(name: string): number | undefined {
-  return FIXED_ZONES.find((z) => z.name === name)?.feeCop;
+export interface Zone { name: string; feeCop: number; hint?: string; off: boolean }
+
+/** Built-in sectors with staff's changes on top: new fees, sectors added from the chat, sectors closed today. */
+export function fixedZones(now: Date = new Date()): Zone[] {
+  const fees = zoneFees();
+  const off = zonesOff(now);
+  const builtIn = FIXED_ZONES.map((z) => ({ ...z, feeCop: fees[z.name] ?? z.feeCop }));
+  const added = Object.keys(fees)
+    .filter((name) => !FIXED_ZONES.some((z) => z.name === name))
+    .map((name) => ({ name, feeCop: fees[name] }));
+  return [...builtIn, ...added].map((z) => ({ ...z, off: off.includes(z.name) }));
+}
+
+/** "la independencia", "INDEPENDENCIA" and "Independencia 2" should all find the same sector. */
+export const normalizeText = (s: string): string =>
+  s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9ñ ]/g, " ").replace(/\b(la|el|los|las|sector|barrio)\b/g, " ").replace(/\s+/g, " ").trim();
+
+/** Exact name first; otherwise the only sector whose name contains the text (or the other way round). */
+export function findZone(text: string, now: Date = new Date()): Zone | undefined {
+  const q = normalizeText(text);
+  if (!q) return undefined;
+  const zones = fixedZones(now);
+  const exact = zones.find((z) => normalizeText(z.name) === q);
+  if (exact) return exact;
+  const near = zones.filter((z) => normalizeText(z.name).includes(q) || q.includes(normalizeText(z.name)));
+  return near.length === 1 ? near[0] : undefined;
+}
+
+export function fixedZoneFee(name: string, now: Date = new Date()): number | undefined {
+  return findZone(name, now)?.feeCop;
 }
 
 export const fixedZoneLabel = (name: string): string => `${FIXED_ZONE_PREFIX}${name}`;

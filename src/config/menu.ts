@@ -1,3 +1,4 @@
+import { soldOut } from "./runtimeSettings";
 export interface Product {
   id: string;
   name: string;
@@ -104,4 +105,23 @@ export function findProduct(id: string): Product | undefined {
 
 export function findProductByRetailerId(retailerId: string): Product | undefined {
   return MENU.find((p) => p.retailerId === retailerId);
+}
+
+export const isSoldOut = (id: string, now: Date = new Date()): boolean => soldOut(now).includes(id);
+
+const words = (s: string): string[] =>
+  s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9ñ ]/g, " ").split(/\s+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
+
+/** Products whose name has every word staff typed: "alitas" finds all the wing combos, "taco mixto" just one. */
+export function searchProducts(text: string): Product[] {
+  const q = words(text).filter((w) => !["de", "la", "el", "los", "las", "con"].includes(w));
+  if (!q.length) return [];
+  const has = (p: Product) => {
+    const name = words(p.name);
+    return q.every((w) => name.some((n) => n === w || (w.length > 3 && n.startsWith(w))));
+  };
+  const all = MENU.filter(has);
+  // "papas" means the Papa's dishes, not every combo that comes with fries.
+  const leading = all.filter((p) => words(p.name)[0] === q[0] || words(p.name)[0].startsWith(q[0]));
+  return leading.length ? leading : all;
 }

@@ -1,9 +1,10 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
 import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
-import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
+import { findZone, fixedZones, isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
+import { getMenu, isSoldOut, searchProducts } from "../config/menu";
 import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
-import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, removeStaff, setCouriers } from "../config/runtimeSettings";
+import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, removeStaff, setCouriers, setSoldOut, setZoneFee, setZoneOff } from "../config/runtimeSettings";
 import { OrderService } from "../orders/orderService";
 import { contactLabel, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 
@@ -14,6 +15,8 @@ export type StaffCommand =
   | { action: "delivery"; on: boolean; until?: { h: number; m: number } }
   | { action: "courier"; phones: string[] | null }
   | { action: "staff"; op: "add" | "remove" | "list"; phones: string[] }
+  | { action: "stock"; op: "out" | "back" | "list"; query: string }
+  | { action: "zone"; op: "fee" | "off" | "on" | "list"; name: string; feeCop?: number }
   | { action: "status" }
   | { action: "bot"; on: boolean; phone?: string };
 
@@ -39,6 +42,9 @@ function parsePhones(raw: string): string[] {
 }
 const STAFF_RE = /^admins?(?:\s+(quitar|sacar|borrar|eliminar))?(?:\s+([\d\s+,;\/y-]{7,80}))?$/i;
 const STATUS_RE = /^estado$/i;
+const STOCK_RE = /^(agotad[oa]s?|se agot[oó]|disponibles?|ya hay)(?:\s+(.{2,60}))?$/i;
+const ZONES_RE = /^sectores$/i;
+const ZONE_RE = /^sector\s+(.{2,40}?)\s+(on|off|si|sí|no|\$?\s?\d[\d.,]*\s?(?:mil|k)?)$/i;
 
 /** Colombian mobiles are typed without the country code. */
 function normalizePhone(raw: string): string {
@@ -58,6 +64,21 @@ export function parseStaffCommand(text: string): StaffCommand | null {
   const delivered = DELIVERED_RE.exec(t);
   if (delivered) return { action: "delivered", orderNumber: Number(delivered[1]) };
   if (STATUS_RE.test(t)) return { action: "status" };
+  const stock = STOCK_RE.exec(t);
+  if (stock) {
+    const query = (stock[2] ?? "").trim();
+    return { action: "stock", op: !query ? "list" : /^(disponible|ya hay)/i.test(stock[1]) ? "back" : "out", query };
+  }
+  if (ZONES_RE.test(t)) return { action: "zone", op: "list", name: "" };
+  const zone = ZONE_RE.exec(t);
+  if (zone) {
+    const name = zone[1].trim();
+    const v = zone[2].toLowerCase();
+    if (/^(on|si|sí)$/.test(v)) return { action: "zone", op: "on", name };
+    if (/^(off|no)$/.test(v)) return { action: "zone", op: "off", name };
+    const n = Number(v.replace(/[^\d]/g, ""));
+    return { action: "zone", op: "fee", name, feeCop: /mil|k/.test(v) || n < 1000 ? n * 1000 : n };
+  }
   const staff = STAFF_RE.exec(t);
   if (staff && (staff[2] || !staff[1])) {
     const phones = staff[2] ? parsePhones(staff[2]) : [];
@@ -137,7 +158,77 @@ export class StaffController {
           `🛵 Domicilios: ${isDeliveryEnabled(now) ? "ACTIVOS" : resume ? `APAGADOS hasta las ${resume}` : "APAGADOS (domicilio on para activar)"}`,
           `👤 Domiciliarios: ${couriers.length ? couriers.map((c) => `+${c}`).join(", ") : "ninguno (domiciliario <número> para asignar)"}`,
           `🧑‍🍳 Admins extra de hoy: ${extraStaff(now).map((c) => `+${c}`).join(", ") || "ninguno (admin <número> para agregar)"}`,
+          `🚫 Agotado hoy: ${getMenu().filter((p) => isSoldOut(p.id, now)).map((p) => p.name).join(", ") || "nada"}`,
+          `⛔ Sectores sin domicilio hoy: ${fixedZones(now).filter((z) => z.off).map((z) => z.name).join(", ") || "ninguno"}`,
         ].join("\n"),
+      );
+      return true;
+    }
+
+    if (cmd.action === "stock") {
+      const now = this.config?.now() ?? new Date();
+      const outNow = () => getMenu().filter((p) => isSoldOut(p.id, now)).map((p) => `• ${p.name}`).join("\n") || "nada";
+      if (cmd.op === "list") {
+        await this.whatsapp.sendText(reviewedBy, `🚫 Agotado hoy:\n${outNow()}\n\nMarcar: agotado <producto>\nVolver a vender: disponible <producto>`);
+        return true;
+      }
+      if (cmd.op === "back" && /^todo$/i.test(cmd.query)) {
+        setSoldOut(getMenu().map((p) => p.id), false, now);
+        await this.whatsapp.sendText(reviewedBy, "✅ Listo: ya no hay nada marcado como agotado.");
+        return true;
+      }
+      const found = searchProducts(cmd.query);
+      if (!found.length) {
+        await this.whatsapp.sendText(reviewedBy, `⚠️ No encontré "${cmd.query}" en el menú. No cambié nada. Ejemplos: agotado alitas · agotado taco mixto · agotado papas club`);
+        return true;
+      }
+      setSoldOut(found.map((p) => p.id), cmd.op === "out", now);
+      const names = found.map((p) => `• ${p.name}`).join("\n");
+      await this.whatsapp.sendText(
+        reviewedBy,
+        cmd.op === "out"
+          ? `🚫 Marcado como AGOTADO por hoy (mañana vuelve solo):\n${names}\n\nEl bot ya no lo vende. Para volver a venderlo: disponible ${cmd.query}`
+          : `✅ Otra vez disponible:\n${names}\n\nSigue agotado:\n${outNow()}`,
+      );
+      return true;
+    }
+
+    if (cmd.action === "zone") {
+      const now = this.config?.now() ?? new Date();
+      const money = (n: number) => `$${n.toLocaleString("es-CO")}`;
+      if (cmd.op === "list") {
+        const lines = fixedZones(now).map((z) => `• ${z.name}: ${z.off ? "SIN DOMICILIO hoy" : money(z.feeCop)}`);
+        await this.whatsapp.sendText(reviewedBy, `🛵 Sectores con precio fijo\n${lines.join("\n")}\n\nCambiar precio: sector <nombre> <precio>\nCerrar por hoy: sector <nombre> off\nAbrir: sector <nombre> on`);
+        return true;
+      }
+      const zone = findZone(cmd.name, now);
+      if (cmd.op === "fee") {
+        const fee = cmd.feeCop ?? 0;
+        // A typo like 70000 or 700 would be charged to customers as is.
+        if (fee < 1000 || fee > 30000) {
+          await this.whatsapp.sendText(reviewedBy, `⚠️ ${money(fee)} no parece un precio de domicilio (entre $1.000 y $30.000). No cambié nada. Ejemplo: sector Pandora 6000`);
+          return true;
+        }
+        const name = zone?.name ?? cmd.name.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+        setZoneFee(name, fee);
+        await this.whatsapp.sendText(
+          reviewedBy,
+          zone
+            ? `🛵 Listo: el domicilio a ${name} pasa de ${money(zone.feeCop)} a ${money(fee)}. Queda así hasta que lo cambies.`
+            : `🛵 Sector NUEVO: ${name}, domicilio ${money(fee)}. Si era uno que ya existía con otro nombre, escribe "sectores" para ver la lista.`,
+        );
+        return true;
+      }
+      if (!zone) {
+        await this.whatsapp.sendText(reviewedBy, `⚠️ No encontré el sector "${cmd.name}". Escribe "sectores" para ver la lista, o créalo con su precio: sector ${cmd.name} 8000`);
+        return true;
+      }
+      setZoneOff(zone.name, cmd.op === "off", now);
+      await this.whatsapp.sendText(
+        reviewedBy,
+        cmd.op === "off"
+          ? `⛔ Hoy no hay domicilio a ${zone.name} (hasta la medianoche). A esos clientes el bot les ofrece recoger en el local. Para abrirlo: sector ${zone.name} on`
+          : `✅ ${zone.name} vuelve a tener domicilio (${money(zone.feeCop)}).`,
       );
       return true;
     }

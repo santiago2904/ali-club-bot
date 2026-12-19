@@ -7,6 +7,8 @@ import { PICKUP_ADDRESS, PICKUP_ZONE, type OrderDraft } from "../domain/order";
 import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { isBotPaused, resetBotPause } from "../bot/botPause";
 import { effectiveCouriers, effectiveStaff, resetSettings } from "../config/runtimeSettings";
+import { findZone } from "../config/delivery";
+import { isSoldOut } from "../config/menu";
 
 function draft(): OrderDraft {
   return {
@@ -345,5 +347,65 @@ describe("admins of the day", () => {
     await ctrl.handle("admin quitar 3009990000", "573009990000");
     expect(last()).toContain("fijo");
     resetSettings();
+  });
+});
+
+describe("sold out products and sectors", () => {
+  const now = new Date(2026, 11, 18, 18, 0);
+  const tomorrow = new Date(2026, 11, 19, 17, 0);
+  const make = () => {
+    resetSettings();
+    const wa = new FakeWhatsAppClient();
+    const ctrl = new StaffController(new OrderService(new MemoryOrderRepository()), wa, { staffChatIds: ["573009990000"], qrImagePath: "/qr.png", allowedSenders: "*", now: () => now });
+    const last = () => { const m = wa.sent.filter((x) => x.to === "573009990000").pop(); return m && m.kind === "text" ? m.text : ""; };
+    return { ctrl, last };
+  };
+
+  it("marks a product as sold out for today only", async () => {
+    const { ctrl, last } = make();
+    await ctrl.handle("agotado taco mixto", "573009990000");
+    expect(isSoldOut("taco_mixto", now)).toBe(true);
+    expect(isSoldOut("taco_paisa", now)).toBe(false);
+    expect(isSoldOut("taco_mixto", tomorrow)).toBe(false);
+    expect(last()).toContain("Taco mixto");
+    await ctrl.handle("disponible taco mixto", "573009990000");
+    expect(isSoldOut("taco_mixto", now)).toBe(false);
+  });
+
+  it("a family word marks the whole family, and 'papas' is not the wing combos", async () => {
+    const { ctrl } = make();
+    await ctrl.handle("agotado alitas", "573009990000");
+    expect(isSoldOut("alitas_4", now) && isSoldOut("alitas_30", now)).toBe(true);
+    await ctrl.handle("disponible todo", "573009990000");
+    await ctrl.handle("agotado papas", "573009990000");
+    expect(isSoldOut("papas_club", now)).toBe(true);
+    expect(isSoldOut("alitas_4", now)).toBe(false);
+  });
+
+  it("changes nothing when the product is not on the menu", async () => {
+    const { ctrl, last } = make();
+    await ctrl.handle("agotado sushi", "573009990000");
+    expect(last()).toContain("No encontré");
+  });
+
+  it("changes a sector's fee and adds a new sector", async () => {
+    const { ctrl, last } = make();
+    await ctrl.handle("sector pandora 6.000", "573009990000");
+    expect(findZone("Pandora", now)?.feeCop).toBe(6000);
+    await ctrl.handle("sector la independencia 9 mil", "573009990000");
+    expect(last()).toContain("NUEVO");
+    expect(findZone("independencia", tomorrow)).toMatchObject({ name: "La Independencia", feeCop: 9000 });
+    await ctrl.handle("sector pandora 70000", "573009990000");
+    expect(findZone("Pandora", now)?.feeCop).toBe(6000);
+  });
+
+  it("closes a sector until midnight", async () => {
+    const { ctrl } = make();
+    await ctrl.handle("sector belencito corazon off", "573009990000");
+    expect(findZone("Belencito Corazón", now)?.off).toBe(true);
+    expect(findZone("Belencito Corazón", tomorrow)?.off).toBe(false);
+    await ctrl.handle("sector belencito off", "573009990000");
+    await ctrl.handle("sector belencito on", "573009990000");
+    expect(findZone("Belencito Corazón", now)?.off).toBe(false);
   });
 });

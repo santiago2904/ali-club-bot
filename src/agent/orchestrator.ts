@@ -13,7 +13,7 @@ import { buildSystemPrompt } from "./prompt";
 import { TOOL_DEFS, runTool, type ToolContext } from "./tools";
 import { staffOrderCard } from "./orderCard";
 import { isOpen, hoursText } from "../config/businessHours";
-import { findProductByRetailerId } from "../config/menu";
+import { findProductByRetailerId, isSoldOut } from "../config/menu";
 import { isDeliveryEnabled, isFixedZone, quoteDelivery } from "../config/delivery";
 import { deliveryResumeText } from "../config/runtimeSettings";
 import type { CatalogOrderItem } from "../whatsapp/webhook";
@@ -212,8 +212,13 @@ export class Orchestrator {
     if (messageId && session.draft.lastCartId === messageId) return [];
     if (messageId) session.draft.lastCartId = messageId;
     const lines: string[] = [];
+    const gone: string[] = [];
     for (const item of items) {
       const product = findProductByRetailerId(item.retailerId);
+      if (product && isSoldOut(product.id, this.config.now())) {
+        gone.push(product.name);
+        continue;
+      }
       const productId = product?.id ?? item.retailerId;
       const name = product?.name ?? `Producto del catálogo ${item.retailerId}`;
       const existing = session.draft.items.find((i) => i.productId === productId);
@@ -222,7 +227,15 @@ export class Orchestrator {
       lines.push(`- ${item.quantity} x ${name} ($${item.priceCop.toLocaleString("es-CO")})`);
     }
     const subtotal = session.draft.items.reduce((sum, i) => sum + i.quantity * i.unitPriceCop, 0);
-    const reply = `🛒 ¡Recibido! Tu pedido:\n${lines.join("\n")}\nSubtotal: ${cop(subtotal)}`;
+    const sorry = gone.length ? `\n\n⚠️ Hoy se nos agotó: ${gone.join(", ")}. No lo incluí; dime si lo cambiamos por otra cosa.` : "";
+    if (!lines.length) {
+      // The whole cart ran out: nothing to deliver yet, so no delivery question.
+      const reply = `¡Qué pena! 🙏 Hoy se nos agotó: ${gone.join(", ")}. ¿Te antojas de otra cosa del menú?`;
+      this.appendExchange(session, "[Pedido desde el catálogo] todo lo pedido está agotado hoy", reply);
+      await this.whatsapp.sendText(phone, reply);
+      return [reply];
+    }
+    const reply = `🛒 ¡Recibido! Tu pedido:\n${lines.join("\n")}\nSubtotal: ${cop(subtotal)}${sorry}`;
     // Handled without the LLM: the next step is always the same.
     this.appendExchange(session, ["[Pedido desde el catálogo]", ...lines].join("\n"), reply);
     await this.whatsapp.sendText(phone, reply);

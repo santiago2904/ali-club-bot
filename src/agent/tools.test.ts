@@ -1,3 +1,4 @@
+import { resetSettings, setSoldOut, setZoneOff } from "../config/runtimeSettings";
 import { describe, it, expect } from "vitest";
 import { runTool, TOOL_DEFS, type ToolContext } from "./tools";
 import { MemorySessionStore } from "../sessions/sessionStore";
@@ -192,6 +193,21 @@ describe("runTool", () => {
     expect(order?.deliveryFeeCop).toBe(9000);
     expect(order?.zone).toBe("Sector Belencito Corazón");
     expect(order?.totalCop).toBe(24000);
+  });
+
+  it("refuses a sold-out product and a sector closed today", async () => {
+    resetSettings();
+    setSoldOut(["taco_mixto"], true);
+    setZoneOff("Pandora", true);
+    const c = ctx();
+    const sold = await runTool("add_item", { productId: "taco_mixto", quantity: 1 }, c);
+    expect(sold.result).toContain("agotó");
+    expect(c.session.draft.items).toHaveLength(0);
+    expect((await runTool("get_menu", {}, c)).result).toContain("Taco mixto — $15.000 (AGOTADO");
+    const zone = await runTool("set_delivery_zone", { zone: "pandora" }, c);
+    expect(zone.result).toContain("set_pickup");
+    expect(c.session.draft.zone).toBeUndefined();
+    resetSettings();
   });
 
   it("set_delivery_zone rejects a sector that has no fixed fee", async () => {
