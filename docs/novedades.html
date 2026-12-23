@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!-- Novedades para el equipo (22 dic 2026). Imagen: Chrome headless, --window-size=540,<alto> --force-device-scale-factor=2 --screenshot -->
+<html lang="es"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:540px;background:#17120e;color:#f6efe6;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;padding:26px 22px 22px}
+h1{font-size:25px;font-weight:800;letter-spacing:-.4px}
+h1 span{color:#ffb22e}
+.sub{color:#b9aa98;font-size:13.5px;margin-top:5px;line-height:1.4}
+.sec{margin-top:16px;background:#221b15;border:1px solid #33291f;border-radius:14px;padding:14px}
+.sec h2{font-size:15.5px;font-weight:700;margin-bottom:5px}
+.sec h2 em{font-style:normal;color:#ffb22e}
+.sec p{font-size:13.5px;line-height:1.42;color:#e6dccf}
+.ex{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.you,.bot{max-width:88%;border-radius:10px;padding:7px 10px;font-size:13px;line-height:1.35}
+.you{align-self:flex-end;background:#0f0b08;border:1px solid #3d3125;font-family:"SF Mono",Menlo,monospace;color:#ffe2ad}
+.bot{align-self:flex-start;background:#2f3a2a;border:1px solid #44553c;color:#eaf3e2}
+.who{font-size:10.5px;text-transform:uppercase;letter-spacing:1px;color:#8f8171;margin-top:4px}
+.who.r{text-align:right}
+.note{margin-top:16px;font-size:12.8px;line-height:1.5;color:#b9aa98}
+.note b{color:#f6efe6}
+</style></head><body>
+<h1>Novedades del bot <span>Ali~club</span></h1>
+<p class="sub">Lo que cambió a partir de hoy, con ejemplos. Los comandos se escriben en el chat del bot desde un número admin.</p>
+
+<div class="sec"><h2>1. Aprobar con <em>turno de cocina</em></h2>
+<p>Escribe el número del pedido y luego el turno que le tocó en cocina. El cliente y el domiciliario reciben ese turno.</p>
+<div class="ex">
+<div class="who r">Tú escribes</div><div class="you">aprobar 12 45</div>
+<div class="who">Le llega al cliente</div><div class="bot">¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗 Tu turno es el <b>45</b>.</div>
+</div>
+<p style="margin-top:9px">Si aprobaste con el botón, pon el turno después con <b>turno 12 45</b>.</p>
+</div>
+
+<div class="sec"><h2>2. <em>Listo</em> ya no es <em>en camino</em></h2>
+<p>Antes el bot decía que el pedido iba saliendo cuando apenas estaba listo. Ahora son dos pasos, y el segundo también lo puede escribir el domiciliario.</p>
+<div class="ex">
+<div class="who r">Tú escribes</div><div class="you">listo #12</div>
+<div class="who">Le llega al cliente</div><div class="bot">¡Tu pedido ya está listo! 🍗 Te avisamos apenas salga con el domiciliario.</div>
+<div class="who r">Cuando de verdad sale</div><div class="you">salio #12</div>
+<div class="who">Le llega al cliente</div><div class="bot">¡Tu pedido ya salió y va en camino! 🛵</div>
+</div>
+</div>
+
+<div class="sec"><h2>3. Productos <em>demorados</em></h2>
+<p>Si algo está tardando más, márcalo. El bot le avisa al cliente antes de tomar el pedido y le pregunta si igual lo quiere. Los minutos son opcionales y se borra solo a la medianoche.</p>
+<div class="ex">
+<div class="who r">Tú escribes</div><div class="you">demorado alitas 40</div>
+<div class="who r">Para quitarlo</div><div class="you">a tiempo alitas</div>
+</div>
+</div>
+
+<div class="sec"><h2>4. Ubicación en <em>tiempo real</em></h2>
+<p>Esa ubicación no le llega al bot. Ahora, en vez de repetir «envíame tu ubicación», le explica al cliente cómo mandarla bien. Si sigue sin llegar, te avisa con la dirección escrita.</p>
+<div class="ex">
+<div class="who">Le llega al cliente</div><div class="bot">No pude abrir ese mensaje 🙏 Si era tu ubicación: WhatsApp no nos entrega la ubicación <b>en tiempo real</b>. Envíala así: 📎 > Ubicación > <b>Enviar mi ubicación actual</b>.</div>
+</div>
+</div>
+
+<div class="sec"><h2>5. Después de un <em>rechazo</em></h2>
+<p>El bot ahora sabe que rechazaste el pedido y por qué. Si el cliente reclama o pregunta, te avisa con lo que dijo; si quiere cambiar el pedido, se lo toma.</p>
+<div class="ex">
+<div class="who r">Tú escribes</div><div class="you">rechazar #12 no hay alitas</div>
+<div class="who">Le llega al cliente</div><div class="bot">Lo sentimos, tu pedido no pudo confirmarse. Motivo: no hay alitas. Si quieres, te ayudo a cambiarlo o a hacer otro pedido.</div>
+</div>
+</div>
+
+<p class="note">Escribe <b>estado</b> para ver cómo está todo: bot, domicilios, admins, agotados y demorados.</p>
+</body></html>
