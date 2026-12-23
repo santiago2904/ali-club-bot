@@ -21,6 +21,8 @@ h1 span{color:#ffb22e}
 <p class="sub">Se escriben tal cual en el chat de WhatsApp del bot. Solo funcionan desde un número admin. El <b>#</b> es el número del pedido.</p>
 
 <div class="sec"><h2>🧾 Pedidos</h2>
+<div class="row"><div class="cmd">pedidos</div><div class="txt">Lista los pedidos abiertos con su estado.</div></div>
+<div class="row"><div class="cmd">aprobar 12 45</div><div class="txt">Aprueba el pedido 12 y le pone el turno 45 de cocina en un solo paso.</div></div>
 <div class="row"><div class="cmd">aprobar #12</div><div class="txt">Confirma el pago y monta el pedido. También sirve el botón de la tarjeta.</div></div>
 <div class="row"><div class="cmd">rechazar #12 <i>motivo</i></div><div class="txt">Rechaza el pedido y le avisa al cliente con el motivo.</div></div>
 <div class="row"><div class="cmd">turno 12 45</div><div class="txt">El pedido 12 es el turno 45 de cocina: se lo dice al cliente y al domiciliario.</div></div>
@@ -50,6 +52,11 @@ h1 span{color:#ffb22e}
 <div class="row"><div class="cmd">agotados</div><div class="txt">Muestra lo que está agotado hoy.</div></div>
 </div>
 
+<div class="sec"><h2>⏱️ Tiempo de espera</h2>
+<div class="row"><div class="cmd">tiempo 30</div><div class="txt">El bot responde «unos 30 minutos» cuando pregunten cuánto falta, sin avisarte.</div></div>
+<div class="row"><div class="cmd">tiempo off</div><div class="txt">Quita el tiempo; el bot vuelve a avisarte cuando pregunten.</div></div>
+</div>
+
 <div class="sec"><h2>🐢 Demorados</h2>
 <div class="row"><div class="cmd">demorado alitas 40</div><div class="txt">El bot avisa que hoy tardan unos 40 min antes de tomar el pedido. Los minutos son opcionales.</div></div>
 <div class="row"><div class="cmd">a tiempo alitas</div><div class="txt">Quita la demora. «a tiempo todo» las quita todas.</div></div>
@@ -64,6 +71,7 @@ h1 span{color:#ffb22e}
 
 <div class="sec"><h2>🤖 Bot</h2>
 <div class="row"><div class="cmd">estado</div><div class="txt">Muestra cómo está todo: bot, domicilios, admins, agotados y demorados.</div></div>
+<div class="row"><div class="cmd">ayuda</div><div class="txt">Muestra la lista corta de comandos.</div></div>
 <div class="row"><div class="cmd">bot off</div><div class="txt">Apaga el bot en TODOS los chats; atiende el equipo.</div></div>
 <div class="row"><div class="cmd">bot off 3001234567</div><div class="txt">Lo apaga solo en el chat de ese cliente.</div></div>
 <div class="row"><div class="cmd">bot on</div><div class="txt">Lo vuelve a prender (con número: solo en ese chat).</div></div>
@@ -71,6 +79,8 @@ h1 span{color:#ffb22e}
 
 <ul class="note">
 <li>Los <b>domiciliarios, admins, agotados, demorados y sectores cerrados vencen a la medianoche</b>. Los precios de sector sí quedan.</li>
+<li>También puedes <b>escribirle normal o mandarle un audio</b>: «se acabaron las alitas», «aprueba el de Camila».</li>
+<li>Si un pedido lleva 10 minutos sin aprobar, el bot te lo recuerda.</li>
 <li>Al empezar el turno escribe <b>estado</b>: así el bot te puede enviar las tarjetas de pedido con botones.</li>
 <li>Si le escribes a un cliente desde el WhatsApp del negocio, el bot se calla 10 minutos en ese chat.</li>
 </ul>
