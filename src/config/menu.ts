@@ -21,7 +21,7 @@ export const CATALOG_THUMBNAIL_RETAILER_ID = "grn0mye6y0";
 // Sauce options the bot may offer (given by the business, Dec 2026).
 // Empty list = the bot asks openly and writes down what the customer says.
 export const WING_SAUCES: string[] = ["BBQ", "miel mostaza", "picante"];
-export const FRIES_SAUCES: string[] = ["rosada", "roja", "piña", "maíz", "ajo", "tártara", "BBQ", "mostaza"];
+export const FRIES_SAUCES: string[] = ["rosada", "roja", "piña", "maíz", "ajo", "tártara", "BBQ", "mostaza", "de la casa"];
 
 const MENU: Product[] = [
   { id: "alitas_4", name: "Combo 4 alitas con papas a la francesa", priceCop: 10000, retailerId: "7qepppebuq" },
@@ -92,6 +92,9 @@ const MENU: Product[] = [
   { id: "queso_mozarela", name: "Queso Mozarela", priceCop: 5000 },
   { id: "sabores_1_5_coca_cola", name: "Sabores 1,5 coca cola", priceCop: 8000 },
   { id: "sabores_coca_cola_400", name: "Sabores Coca cola 400", priceCop: 4000 },
+  // Customers ask for it by name (owner, 22 Dec 2026: same price as the other sodas).
+  { id: "quatro_400", name: "Quatro 400", priceCop: 4000 },
+  { id: "quatro_1_5", name: "Quatro 1.5", priceCop: 8000 },
   { id: "salsa_queso_cheddar", name: "Salsa Queso Cheddar", priceCop: 2000 },
 ];
 

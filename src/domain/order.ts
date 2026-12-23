@@ -38,9 +38,11 @@ export interface OrderDraft {
   deliveryLng?: number;
   deliveryFeeCop: number;
   /** Name and delivery data of the customer's previous order, offered for reuse on the next one. */
-  previous?: Omit<OrderDraft, "items" | "previous" | "lastCartId">;
+  previous?: Omit<OrderDraft, "items" | "previous" | "lastCartId" | "pendingProof">;
   /** Message id of the last catalog cart added, so a redelivered webhook does not add it twice. */
   lastCartId?: string;
+  /** A payment proof that arrived before the order was confirmed; attached when it is. */
+  pendingProof?: { path: string; check: string | null };
 }
 
 export interface Order {

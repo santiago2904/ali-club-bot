@@ -6,7 +6,7 @@ import { OrderService } from "../orders/orderService";
 import { contactLabel, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 import { PROOF_STORAGE, type ProofStorage } from "../storage/proofStorage";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
-import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
+import { calcSubtotalCop, isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { RECEIPT_CHECKER, describeReceipt, type ReceiptChecker, type ReceiptReading } from "./receiptChecker";
 import { CLOSED_HOURS_CONTACTS, type ClosedHoursContacts } from "../sessions/closedHoursContacts";
 import { buildSystemPrompt } from "./prompt";
@@ -109,7 +109,7 @@ export class Orchestrator {
     intro += closedNote + (await this.staffNote(phone, session));
     session.history.push({ role: "user", content: [{ type: "text", text: intro + text }] });
 
-    const system = buildSystemPrompt();
+    const system = buildSystemPrompt(this.config.now(), { paymentKey: this.config.paymentKey });
     const replies: string[] = [];
     // Text the model wrote before a tool call; used only if it ends the turn without saying anything.
     let held = "";
@@ -159,6 +159,7 @@ export class Orchestrator {
         orders: this.orders,
         whatsapp: this.whatsapp,
         qrImagePath: this.config.qrImagePath,
+        paymentKey: this.config.paymentKey,
         staffChatIds: this.config.staffChatIds,
       };
 
@@ -273,7 +274,7 @@ export class Orchestrator {
       const fee = session.draft.deliveryFeeCop;
       const reply =
         !session.draft.customerName || !session.draft.deliveryAddress
-          ? `📍 ¡Listo, ubicación recibida! Domicilio: ${cop(fee)}.\nAhora envíame tu *nombre* y la *dirección* con apto/casa y una referencia para el domiciliario.`
+          ? `📍 ¡Listo, ubicación recibida! Domicilio: ${cop(fee)}.\nSolo me falta ${[!session.draft.customerName ? "tu *nombre*" : "", !session.draft.deliveryAddress ? "la *dirección* o el punto donde recibes, con una referencia para el domiciliario" : ""].filter(Boolean).join(" y ")}.`
           : `📍 ¡Listo, ubicación recibida! Domicilio: ${cop(fee)}. ¿Pagas por *transferencia* o en *efectivo* contra entrega?`;
       this.appendExchange(session, `[Ubicación compartida] se mantiene el precio fijo del sector (${session.draft.zone}): ${cop(fee)}.`, reply);
       await this.whatsapp.sendText(phone, reply);
@@ -295,7 +296,8 @@ export class Orchestrator {
     } else if (session.draft.items.length === 0) {
       reply = `📍 ¡Sí llegamos! Domicilio: ${cop(quote.feeCop)}. ¿Qué te gustaría pedir?`;
     } else if (!session.draft.customerName || !session.draft.deliveryAddress) {
-      reply = `📍 ¡Sí llegamos! Domicilio: ${cop(quote.feeCop)}.\nAhora envíame tu *nombre* y la *dirección* con apto/casa y una referencia para el domiciliario.`;
+      const need = [!session.draft.customerName ? "tu *nombre*" : "", !session.draft.deliveryAddress ? "la *dirección* o el punto donde recibes, con una referencia para el domiciliario" : ""].filter(Boolean);
+      reply = `📍 ¡Sí llegamos! Domicilio: ${cop(quote.feeCop)}.\nSolo me falta ${need.join(" y ")}.`;
     } else {
       reply = `📍 Domicilio: ${cop(quote.feeCop)}. ¿Pagas por *transferencia* o en *efectivo* contra entrega?`;
     }
@@ -388,7 +390,25 @@ export class Orchestrator {
       } catch (err) {
         console.error("Image reading failed:", (err as Error).message);
       }
+      let media: { bytes: Buffer; ext: string } | null = null;
       const active = recent.filter((o) => ACTIVE_STATUSES.includes(o.status));
+      if (reading && (reading.isPaymentReceipt || reading.showsPayment) && active.length === 0 && session.draft.items.length > 0) {
+        // Paid before confirming: keep the proof so it is attached the moment the order exists.
+        try {
+          media = await this.whatsapp.downloadMedia(mediaId);
+          const total = calcSubtotalCop(session.draft.items) + session.draft.deliveryFeeCop;
+          const path = await this.storage.save(`previo-${Date.now()}`, media.bytes, media.ext);
+          session.draft.pendingProof = { path, check: describeReceipt(reading, total) };
+          this.store.save(session);
+          await this.handleText(
+            phone,
+            "[El cliente envió el comprobante de pago ANTES de confirmar el pedido. Ya quedó guardado y el método de pago es transferencia: NO lo preguntes ni envíes QR. Termina lo que falte (datos de entrega, resumen) y cierra con confirm_order transfer; el comprobante se adjunta solo.]",
+          );
+          return;
+        } catch (err) {
+          console.error("Could not keep the early payment proof:", (err as Error).message);
+        }
+      }
       if (reading && (reading.isPaymentReceipt || reading.showsPayment) && active.length > 0) {
         // e.g. the customer switched from cash to transfer after the order was approved.
         const target = active.find((o) => o.id === session.lastOrderId) ?? active[active.length - 1];

@@ -11,6 +11,7 @@ export interface ToolContext {
   orders: OrderService;
   whatsapp: WhatsAppClient;
   qrImagePath: string;
+  paymentKey?: string;
   /** Who gets the alert when the bot hands a customer over to a person. */
   staffChatIds?: string[];
 }
@@ -44,6 +45,7 @@ const ALL_TOOL_DEFS: ToolDef[] = [
   { name: "cancel_order", description: "Cancela un pedido del cliente que aún NO está en preparación (esperando comprobante o en revisión). order es la posición que muestra get_order_status (1, 2, ...); sin order, cancela el más reciente.", input_schema: { type: "object", properties: { order: { type: "integer", minimum: 1 } } } },
   { name: "reuse_last_delivery", description: "Usa para el pedido actual el nombre y la dirección/ubicación del pedido anterior del cliente. Solo cuando el cliente confirme que es a la misma dirección.", input_schema: { type: "object", properties: {} } },
   { name: "set_delivery_zone", description: "Fija el domicilio cuando el cliente está en uno de los sectores con precio fijo. Ese valor manda sobre el cálculo por distancia y no necesita ubicación.", input_schema: { type: "object", properties: { zone: { type: "string", description: "Nombre del sector tal como aparece en la lista de precio fijo." } }, required: ["zone"] } },
+  { name: "pay_cash_instead", description: "Cambia a EFECTIVO un pedido ya confirmado por transferencia que todavía no se ha pagado (el QR no le abrió, se arrepintió). No sirve si ya envió el comprobante.", input_schema: { type: "object", properties: {} } },
   { name: "set_pickup", description: "El cliente pasa a recoger el pedido al local: no se pide ubicación ni dirección y no se cobra domicilio.", input_schema: { type: "object", properties: {} } },
   { name: "summarize_order", description: "Devuelve el resumen del pedido con totales.", input_schema: { type: "object", properties: {} } },
   { name: "confirm_order", description: "Confirma el pedido con el método de pago (transfer o cash).", input_schema: { type: "object", properties: { paymentMethod: { type: "string", enum: ["transfer", "cash"] } }, required: ["paymentMethod"] } },
@@ -75,6 +77,12 @@ export async function runTool(
       if (!isDeliveryEnabled()) {
         // Nothing was sent to the customer: the turn must go on so the model can answer.
         return { result: "Hoy no hay servicio a domicilio. NO se envió nada al cliente: dile que hoy no hay domicilio y ofrece recoger en el local (set_pickup).", silent: true };
+      }
+      // Asking for the pin after a sector was set means the sector is in doubt: let the distance decide.
+      if (draft.zone?.startsWith("Sector ")) {
+        draft.zone = undefined;
+        draft.deliveryFeeCop = 0;
+        ctx.store.save(ctx.session);
       }
       await ctx.whatsapp.sendLocationRequest(
         ctx.session.phone,
@@ -113,6 +121,13 @@ export async function runTool(
     }
 
     case "set_customer_details": {
+      // Nothing being built: the customer is talking about an order that is already confirmed.
+      if (draft.items.length === 0) {
+        const open = (await ctx.orders.recentByPhone(ctx.session.phone)).filter((o) => !["delivered", "cancelled", "rejected"].includes(o.status));
+        if (open.length) {
+          return { result: "NO se guardó: el pedido del cliente ya está confirmado y no se puede cambiar desde aquí. No digas 'anotado'. Si el dato importa (teléfono, referencia, con cuánto paga, un cambio), pásalo al equipo con escalate_to_staff y dile al cliente que ya le avisaste al equipo. NO pidas ubicación ni hables de domicilio: su pedido sigue igual." };
+        }
+      }
       draft.customerName = String(input.name);
       if (input.address && !isPickup(draft)) draft.deliveryAddress = String(input.address);
       ctx.store.save(ctx.session);
@@ -162,6 +177,17 @@ export async function runTool(
       }
       await alertStaff(ctx, `El cliente canceló el pedido #${cancelled.number} (${cop(cancelled.totalCop)}) antes de prepararse`);
       return { result: `Pedido de ${cop(cancelled.totalCop)} cancelado. Confírmaselo al cliente.` };
+    }
+
+    case "pay_cash_instead": {
+      const unpaid = (await ctx.orders.recentByPhone(ctx.session.phone)).filter((o) => o.status === "awaiting_payment");
+      const target = unpaid.find((o) => o.id === ctx.session.lastOrderId) ?? unpaid[unpaid.length - 1];
+      const switched = target ? await ctx.orders.switchToCash(target.id) : null;
+      if (!switched) return { result: "No hay un pedido por transferencia sin pagar. Si ya envió el comprobante o el pedido está en preparación, usa escalate_to_staff." };
+      return {
+        result: `Listo: el pedido de ${cop(switched.totalCop)} ahora se paga en EFECTIVO ${isPickup(switched) ? "al recoger" : "contra entrega"} y quedó en revisión del local. Díselo al cliente; ya no necesita el QR.`,
+        confirmedOrderId: switched.id,
+      };
     }
 
     case "reuse_last_delivery": {
@@ -241,12 +267,20 @@ export async function runTool(
 
       const method = input.paymentMethod as PaymentMethod;
       const pickup = isPickup(draft);
-      const order = await ctx.orders.confirm(ctx.session.phone, draft, method);
+      let order = await ctx.orders.confirm(ctx.session.phone, draft, method);
+      const proof = method === "transfer" ? draft.pendingProof : undefined;
+      if (proof) order = await ctx.orders.attachProof(order.id, proof.path, proof.check);
       // Keep name and delivery data so the customer's next order can reuse them.
-      const { items: _items, previous: _previous, lastCartId: _lastCartId, ...customerData } = draft;
+      const { items: _items, previous: _previous, lastCartId: _lastCartId, pendingProof: _pendingProof, ...customerData } = draft;
       ctx.session.draft = { ...emptyDraft(), previous: customerData };
       ctx.store.save(ctx.session);
       const total = cop(order.totalCop);
+      if (proof) {
+        return {
+          result: `Pedido creado por ${total}${pickup ? " (el cliente recoge en el local)" : ""}. El comprobante que el cliente envió antes YA quedó adjunto y el pago está en revisión del local. NO envíes el QR; dile que el local revisa el pago y le confirma.`,
+          confirmedOrderId: order.id,
+        };
+      }
       if (method === "transfer") {
         return {
           result: `Pedido creado por ${total}${pickup ? " (el cliente recoge en el local)" : ""}. Pago por transferencia: envía el QR (send_qr).`,
@@ -286,7 +320,7 @@ export async function runTool(
       await ctx.whatsapp.sendImage(
         ctx.session.phone,
         ctx.qrImagePath,
-        `${head}Escanea este QR para pagar por transferencia y envíanos la foto del comprobante.\n\n⚠️ Recuerda: solo empezamos a preparar tu pedido cuando confirmemos la transferencia.`,
+        `${head}Escanea este QR para pagar por transferencia y envíanos la foto del comprobante.${ctx.paymentKey ? `\nSi el QR no te abre, paga con la llave *${ctx.paymentKey}*.` : ""}\n\n⚠️ Recuerda: solo empezamos a preparar tu pedido cuando confirmemos la transferencia.`,
       );
       return { result: "QR de pago enviado al cliente." };
     }

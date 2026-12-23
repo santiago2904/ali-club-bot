@@ -41,7 +41,7 @@ export const FIXED_ZONES: { name: string; feeCop: number; hint?: string }[] = [
   { name: "Nariño", feeCop: 6000 },
   { name: "Pantalla de Agua", feeCop: 6000 },
   { name: "Plan del Che", feeCop: 7000, hint: "también le dicen Plan del Chef" },
-  { name: "Viaducto", feeCop: 7000, hint: "principio o final" },
+  { name: "Viaducto", feeCop: 7000 },
   { name: "4 Esquinas", feeCop: 7000 },
   { name: "Pedro J", feeCop: 7000 },
   { name: "Altos de San Juan", feeCop: 7000 },

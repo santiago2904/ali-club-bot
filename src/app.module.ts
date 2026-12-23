@@ -32,6 +32,7 @@ const botConfig: BotConfig = {
   },
   courierChatId: env.COURIER_CHAT_ID,
   qrImagePath: env.QR_IMAGE_PATH,
+  paymentKey: env.PAYMENT_KEY,
   allowedSenders: env.ALLOWED_SENDERS,
   testSenders: env.TEST_SENDERS,
   now: () => new Date(),

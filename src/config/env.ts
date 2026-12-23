@@ -15,6 +15,8 @@ const schema = z.object({
   COURIER_CHAT_ID: z.string().trim().min(1).optional(),
   PROOF_DIR: z.string().min(1),
   QR_IMAGE_PATH: z.string().min(1),
+  // Bank key customers can type when the QR does not open. Optional.
+  PAYMENT_KEY: z.string().trim().min(1).optional(),
   PORT: z.coerce.number().int().positive(),
   KAPSO_WEBHOOK_SECRET: z.string().min(1),
   // Comma-separated numbers that may try the bot outside business hours (testing). Optional.

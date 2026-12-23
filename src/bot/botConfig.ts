@@ -6,6 +6,8 @@ export interface BotConfig {
   /** Courier who receives approved orders; optional. */
   courierChatId?: string;
   qrImagePath: string;
+  /** Bank key to pay by transfer without the QR. */
+  paymentKey?: string;
   allowedSenders: "*" | string[];
   /** Numbers that can try the bot outside business hours (testing). */
   testSenders?: string[];

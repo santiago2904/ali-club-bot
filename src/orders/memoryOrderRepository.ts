@@ -29,6 +29,14 @@ export class MemoryOrderRepository implements OrderRepository {
     return [...this.orders.values()].find((o) => o.number === number) ?? null;
   }
 
+  async switchToCash(id: string): Promise<Order | null> {
+    const order = this.orders.get(id);
+    if (!order || order.status !== "awaiting_payment") return null;
+    const updated: Order = { ...order, paymentMethod: "cash", status: "pending_review" };
+    this.orders.set(id, updated);
+    return updated;
+  }
+
   async setKitchenTurn(id: string, turn: string): Promise<Order> {
     const updated: Order = { ...this.orders.get(id)!, kitchenTurn: turn };
     this.orders.set(id, updated);

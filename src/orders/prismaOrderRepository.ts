@@ -56,6 +56,12 @@ export class PrismaOrderRepository implements OrderRepository {
     return row ? toOrder(row as Row) : null;
   }
 
+  async switchToCash(id: string): Promise<Order | null> {
+    const { count } = await this.prisma.order.updateMany({ where: { id, status: "awaiting_payment" }, data: { paymentMethod: "cash", status: "pending_review" } });
+    if (!count) return null;
+    return toOrder((await this.prisma.order.findUniqueOrThrow({ where: { id } })) as Row);
+  }
+
   async setKitchenTurn(id: string, turn: string): Promise<Order> {
     return toOrder(await this.prisma.order.update({ where: { id }, data: { kitchenTurn: turn } }));
   }

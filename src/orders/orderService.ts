@@ -88,6 +88,11 @@ export class OrderService {
     return this.repo.findOpenSince(new Date(Date.now() - hours * 3_600_000));
   }
 
+  /** The customer could not pay by transfer and will pay cash instead. */
+  switchToCash(orderId: string): Promise<Order | null> {
+    return this.repo.switchToCash(orderId);
+  }
+
   setKitchenTurn(orderId: string, turn: string): Promise<Order> {
     return this.repo.setKitchenTurn(orderId, turn);
   }

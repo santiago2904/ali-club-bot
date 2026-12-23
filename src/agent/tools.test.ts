@@ -210,6 +210,50 @@ describe("runTool", () => {
     resetSettings();
   });
 
+  it("switches an unpaid transfer order to cash", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "taco_mixto", quantity: 1 }, c);
+    await runTool("set_pickup", {}, c);
+    await runTool("set_customer_details", { name: "Ana" }, c);
+    const { confirmedOrderId } = await runTool("confirm_order", { paymentMethod: "transfer" }, c);
+    c.session.lastOrderId = confirmedOrderId;
+    const out = await runTool("pay_cash_instead", {}, c);
+    expect(out.result).toContain("EFECTIVO");
+    expect(await c.orders.getById(confirmedOrderId!)).toMatchObject({ paymentMethod: "cash", status: "pending_review" });
+    expect((await runTool("pay_cash_instead", {}, c)).result).toContain("escalate_to_staff");
+  });
+
+  it("attaches a proof that arrived before the order was confirmed", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "taco_mixto", quantity: 1 }, c);
+    await runTool("set_pickup", {}, c);
+    await runTool("set_customer_details", { name: "Ana" }, c);
+    c.session.draft.pendingProof = { path: "/proofs/previo.jpg", check: "Comprobante leído" };
+    const { result, confirmedOrderId } = await runTool("confirm_order", { paymentMethod: "transfer" }, c);
+    expect(result).toContain("NO envíes el QR");
+    expect(await c.orders.getById(confirmedOrderId!)).toMatchObject({ status: "pending_review", proofImagePath: "/proofs/previo.jpg" });
+    expect(c.session.draft.pendingProof).toBeUndefined();
+  });
+
+  it("does not pretend to save details on an order that is already confirmed", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "taco_mixto", quantity: 1 }, c);
+    await runTool("set_pickup", {}, c);
+    await runTool("set_customer_details", { name: "Ana" }, c);
+    await runTool("confirm_order", { paymentMethod: "cash" }, c);
+    const { result } = await runTool("set_customer_details", { name: "Ana", address: "casa blanca, tel 300" }, c);
+    expect(result).toContain("NO se guardó");
+    expect(c.session.draft.deliveryAddress).toBeUndefined();
+  });
+
+  it("asking for the pin drops a doubtful fixed sector", async () => {
+    const c = ctx();
+    await runTool("set_delivery_zone", { zone: "Plan del Che" }, c);
+    await runTool("request_location", {}, c);
+    expect(c.session.draft.zone).toBeUndefined();
+    expect(c.session.draft.deliveryFeeCop).toBe(0);
+  });
+
   it("set_delivery_zone rejects a sector that has no fixed fee", async () => {
     const c = ctx();
     const { result } = await runTool("set_delivery_zone", { zone: "Laureles" }, c);
