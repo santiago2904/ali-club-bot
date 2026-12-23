@@ -4,7 +4,7 @@ import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { findZone, fixedZones, isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { delayText, getMenu, isSoldOut, searchProducts } from "../config/menu";
 import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
-import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, removeStaff, setCouriers, setDelayed, setSoldOut, setZoneFee, setZoneOff } from "../config/runtimeSettings";
+import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, removeStaff, setCouriers, setDelayed, setSoldOut, setWaitMinutes, waitMinutes, setZoneFee, setZoneOff } from "../config/runtimeSettings";
 import { OrderService } from "../orders/orderService";
 import { SESSION_STORE, type SessionStore } from "../sessions/sessionStore";
 import { LLM_CLIENT, type LlmClient } from "../agent/llmClient";
@@ -24,6 +24,7 @@ export type StaffCommand =
   | { action: "delay"; op: "late" | "ontime" | "list"; query: string; minutes?: number }
   | { action: "stock"; op: "out" | "back" | "list"; query: string }
   | { action: "zone"; op: "fee" | "off" | "on" | "list"; name: string; feeCop?: number }
+  | { action: "wait"; minutes: number | null }
   | { action: "orders" }
   | { action: "help" }
   | { action: "status" }
@@ -79,6 +80,8 @@ export function parseStaffCommand(text: string): StaffCommand | null {
   if (delivered) return { action: "delivered", orderNumber: Number(delivered[1]) };
   if (STATUS_RE.test(t)) return { action: "status" };
   if (/^(pedidos|pendientes)$/i.test(t)) return { action: "orders" };
+  const wait = /^tiempo\s+(off|no|quitar|\d{1,3})(?:\s*min(?:utos)?)?$/i.exec(t);
+  if (wait) return { action: "wait", minutes: /^\d/.test(wait[1]) ? Number(wait[1]) : null };
   if (/^(ayuda|comandos)$/i.test(t)) return { action: "help" };
   const turn = TURN_RE.exec(t);
   if (turn) return { action: "turn", orderNumber: Number(turn[1]), turn: turn[2].toUpperCase() };
@@ -227,10 +230,27 @@ export class StaffController {
           `🛵 Domicilios: ${isDeliveryEnabled(now) ? "ACTIVOS" : resume ? `APAGADOS hasta las ${resume}` : "APAGADOS (domicilio on para activar)"}`,
           `👤 Domiciliarios: ${couriers.length ? couriers.map((c) => `+${c}`).join(", ") : "ninguno (domiciliario <número> para asignar)"}`,
           `🧑‍🍳 Admins extra de hoy: ${extraStaff(now).map((c) => `+${c}`).join(", ") || "ninguno (admin <número> para agregar)"}`,
+          `⏱️ Tiempo estimado: ${waitMinutes(now) ? `unos ${waitMinutes(now)} min` : "sin definir (tiempo 30 para que el bot lo diga)"}`,
           `🐢 Demorado hoy: ${getMenu().filter((p) => delayText(p.id, now)).map((p) => p.name).join(", ") || "nada"}`,
           `🚫 Agotado hoy: ${getMenu().filter((p) => isSoldOut(p.id, now)).map((p) => p.name).join(", ") || "nada"}`,
           `⛔ Sectores sin domicilio hoy: ${fixedZones(now).filter((z) => z.off).map((z) => z.name).join(", ") || "ninguno"}`,
         ].join("\n"),
+      );
+      return true;
+    }
+
+    if (cmd.action === "wait") {
+      const now = this.config?.now() ?? new Date();
+      if (cmd.minutes !== null && (cmd.minutes < 5 || cmd.minutes > 180)) {
+        await this.whatsapp.sendText(reviewedBy, "⚠️ El tiempo debe estar entre 5 y 180 minutos. Ejemplo: tiempo 30");
+        return true;
+      }
+      setWaitMinutes(cmd.minutes, now);
+      await this.whatsapp.sendText(
+        reviewedBy,
+        cmd.minutes
+          ? `⏱️ Listo: el bot dirá que los pedidos se están demorando unos ${cmd.minutes} minutos (hasta la medianoche). Cámbialo cuando cambie la cocina: tiempo 45 · Para quitarlo: tiempo off`
+          : "⏱️ Listo: el bot ya no da tiempo estimado; cuando pregunten cuánto falta te avisa a ti.",
       );
       return true;
     }

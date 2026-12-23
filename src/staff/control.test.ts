@@ -6,7 +6,7 @@ import { FakeWhatsAppClient } from "../whatsapp/client";
 import { PICKUP_ADDRESS, PICKUP_ZONE, type OrderDraft } from "../domain/order";
 import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { isBotPaused, resetBotPause } from "../bot/botPause";
-import { effectiveCouriers, effectiveStaff, resetSettings } from "../config/runtimeSettings";
+import { effectiveCouriers, effectiveStaff, resetSettings, waitMinutes } from "../config/runtimeSettings";
 import { findZone } from "../config/delivery";
 import { delayText, isSoldOut } from "../config/menu";
 import { MemorySessionStore } from "../sessions/sessionStore";
@@ -542,5 +542,21 @@ describe("admin writes in their own words", () => {
     expect(toAdmin()).toContain("#1 · Ana");
     await ctrl.handle("ayuda", "573009990000");
     expect(toAdmin()).toContain("demorado alitas 40");
+  });
+});
+
+describe("tonight's wait estimate", () => {
+  it("is set and cleared from the chat, and ends at midnight", async () => {
+    resetSettings();
+    const now = new Date(2026, 11, 22, 19, 0);
+    const wa = new FakeWhatsAppClient();
+    const ctrl = new StaffController(new OrderService(new MemoryOrderRepository()), wa, { staffChatIds: ["573009990000"], qrImagePath: "/qr.png", allowedSenders: "*", now: () => now });
+    await ctrl.handle("tiempo 30", "573009990000");
+    expect(waitMinutes(now)).toBe(30);
+    expect(waitMinutes(new Date(2026, 11, 23, 19, 0))).toBeNull();
+    await ctrl.handle("tiempo 500", "573009990000");
+    expect(waitMinutes(now)).toBe(30);
+    await ctrl.handle("tiempo off", "573009990000");
+    expect(waitMinutes(now)).toBeNull();
   });
 });

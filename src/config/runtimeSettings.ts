@@ -24,6 +24,10 @@ export interface RuntimeSettings {
   soldOutUntil?: number | null;
   /** Products running late today: id → extra minutes (0 = late, time unknown). Same midnight as soldOut. */
   delayed?: Record<string, number>;
+  /** Minutes staff says an order is taking tonight, so the bot can answer "¿cuánto falta?" itself. */
+  waitMinutes?: number | null;
+  /** Epoch ms (next midnight) when tonight's estimate stops being valid. */
+  waitUntil?: number | null;
   /** Sector fees set from the chat: overrides of the built-in sectors and sectors added later. Kept until changed. */
   zoneFees?: Record<string, number>;
   /** Sectors with no delivery today (rain: the bikes cannot get up there). */
@@ -72,6 +76,8 @@ export function hydrateSettings(raw: unknown): void {
     next.zoneFees = r.zoneFees as Record<string, number>;
   }
   if (strings(r.zonesOff)) next.zonesOff = r.zonesOff;
+  if (typeof r.waitMinutes === "number") next.waitMinutes = r.waitMinutes;
+  if (typeof r.waitUntil === "number") next.waitUntil = r.waitUntil;
   if (r.delayed && typeof r.delayed === "object" && Object.values(r.delayed).every((v) => typeof v === "number")) {
     next.delayed = r.delayed as Record<string, number>;
   }
@@ -187,6 +193,16 @@ export function setDelayed(ids: string[], minutes: number | null, now: Date = ne
   }
   // Shares the midnight of the sold-out list: both describe today's kitchen.
   update({ delayed: next, soldOut: soldOut(now), soldOutUntil: nextMidnight(now) });
+}
+
+/** Tonight's estimated wait in minutes, or null when staff has not given one. */
+export function waitMinutes(now: Date = new Date()): number | null {
+  if (!state.waitMinutes || !state.waitUntil || now.getTime() >= state.waitUntil) return null;
+  return state.waitMinutes;
+}
+
+export function setWaitMinutes(minutes: number | null, now: Date = new Date()): void {
+  update({ waitMinutes: minutes, waitUntil: minutes ? nextMidnight(now) : null });
 }
 
 export function zoneFees(): Record<string, number> {

@@ -1,6 +1,6 @@
 import { hoursText } from "../config/businessHours";
 import { fixedZones, isDeliveryEnabled, STORE_ADDRESS, STORE_MAP_URL } from "../config/delivery";
-import { deliveryResumeText } from "../config/runtimeSettings";
+import { deliveryResumeText, waitMinutes } from "../config/runtimeSettings";
 
 const fixedZonesText = (now: Date): string => {
   const open = fixedZones(now).filter((z) => !z.off);
@@ -21,6 +21,7 @@ const options = (list: string[]) =>
 
 export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: string } = {}): string {
   const resume = deliveryResumeText(now);
+  const wait = waitMinutes(now);
   const closed = fixedZones(now).filter((z) => z.off).map((z) => z.name);
   const late = getMenu().filter((p) => delayText(p.id, now)).map((p) => `${p.name} (${delayText(p.id, now)})`);
   const out = getMenu().filter((p) => isSoldOut(p.id, now)).map((p) => p.name);
@@ -233,6 +234,15 @@ export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: s
     "- Un cliente puede tener VARIOS pedidos abiertos a la vez y hacer uno nuevo aunque otro esté sin pagar o en",
     "  preparación. Nunca frenes un pedido nuevo por uno anterior ni insistas en el pago del anterior si el cliente",
     "  está hablando de otra cosa; recuérdalo una sola vez, en una línea.",
+    ...(wait
+      ? [
+          `- TIEMPO ESTIMADO HOY (lo dio el local): unos ${wait} minutos desde que el local confirma el pedido${" "}`,
+          "  (un poco más si es a domicilio lejos). Si preguntan cuánto se demora, ANTES o DESPUÉS de pedir, díselo tú",
+          "  ('se está demorando unos " + wait + " minutos') y NO avises al equipo por eso. Solo usa escalate_to_staff por",
+          "  demora cuando get_order_status muestre que el pedido ya lleva MÁS de ese tiempo, o si el cliente reclama.",
+          "  Si el pedido sigue esperando el comprobante o en revisión, acláralo: el tiempo corre desde que se confirma.",
+        ]
+      : []),
     "- Si pregunta cómo va su pedido, si ya viene o cuánto falta, usa get_order_status y responde con el estado real",
     "  de cada pedido. Nunca inventes tiempos ni digas que 'ya va en camino' si la herramienta no lo dice:",
     "  'en preparación' y 'listo en cocina' NO son en camino.",
