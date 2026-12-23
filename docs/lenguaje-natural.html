@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!-- Ejemplos de lenguaje natural para admins. Imagen: Chrome headless, --window-size=540,<alto> --force-device-scale-factor=2 --screenshot -->
+<html lang="es"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:540px;background:#17120e;color:#f6efe6;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;padding:26px 22px 22px}
+h1{font-size:25px;font-weight:800;letter-spacing:-.4px}
+h1 span{color:#ffb22e}
+.sub{color:#b9aa98;font-size:13.5px;margin-top:5px;line-height:1.4}
+.sec{margin-top:16px;background:#221b15;border:1px solid #33291f;border-radius:14px;padding:14px 14px 8px}
+.sec h2{font-size:12.5px;text-transform:uppercase;letter-spacing:1.2px;color:#ffb22e;margin-bottom:10px}
+.pair{margin-bottom:10px}
+.you{background:#2f3a2a;border:1px solid #44553c;color:#eaf3e2;border-radius:10px 10px 2px 10px;padding:7px 10px;font-size:13.5px;line-height:1.35;margin-left:40px}
+.bot{margin-top:4px;font-size:12.5px;color:#b9aa98;padding-left:2px}
+.bot code{font-family:"SF Mono",Menlo,monospace;font-size:12.5px;color:#ffe2ad;background:#0f0b08;border:1px solid #3d3125;border-radius:6px;padding:2px 6px}
+.note{margin-top:16px;font-size:12.8px;line-height:1.5;color:#b9aa98}
+.note b{color:#f6efe6}
+.note li{margin-left:16px;margin-bottom:3px}
+</style></head><body>
+<h1>Háblale normal al bot <span>Ali~club</span></h1>
+<p class="sub">Ya no hay que aprenderse los comandos: escríbele o mándale un audio como le hablarías a un compañero. El bot responde <b>«Entendí: …»</b> y lo hace.</p>
+
+<div class="sec"><h2>🧾 Pedidos</h2>
+<div class="pair"><div class="you">aprueba el de Juan Andrés, le tocó el turno 46</div><div class="bot">Entendí: <code>aprobar 111 46</code></div></div>
+<div class="pair"><div class="you">rechaza el 110 que no hay cobertura hasta allá</div><div class="bot">Entendí: <code>rechazar 110 no hay cobertura hasta allá</code></div></div>
+<div class="pair"><div class="you">el 45 ya salió</div><div class="bot">Entendí: <code>salio 109</code> (lo busca por el turno)</div></div>
+<div class="pair"><div class="you">ya entregaron el de Diego</div><div class="bot">Entendí: <code>entregado 108</code></div></div>
+<div class="pair"><div class="you">qué pedidos tengo pendientes</div><div class="bot">Entendí: <code>pedidos</code></div></div>
+</div>
+
+<div class="sec"><h2>🍗 Cocina</h2>
+<div class="pair"><div class="you">se acabaron las alitas y el taco paisa</div><div class="bot">Entendí: <code>agotado alitas</code> · <code>agotado taco paisa</code></div></div>
+<div class="pair"><div class="you">ya hay alitas otra vez</div><div class="bot">Entendí: <code>disponible alitas</code></div></div>
+<div class="pair"><div class="you">las hamburguesas están demoradas como 30 minutos</div><div class="bot">Entendí: <code>demorado hamburguesa 30</code></div></div>
+</div>
+
+<div class="sec"><h2>🛵 Domicilios</h2>
+<div class="pair"><div class="you">hoy no hay domicilios hasta las 9 y media</div><div class="bot">Entendí: <code>domicilio off hasta 9:30pm</code></div></div>
+<div class="pair"><div class="you">está lloviendo, no subimos a Belencito ni al Salado</div><div class="bot">Entendí: <code>sector belencito off</code> · <code>sector salado off</code></div></div>
+<div class="pair"><div class="you">ponle 8 mil al domicilio de la Independencia</div><div class="bot">Entendí: <code>sector independencia 8000</code></div></div>
+<div class="pair"><div class="you">el domi de hoy es 300 123 4567</div><div class="bot">Entendí: <code>domiciliario 3001234567</code></div></div>
+</div>
+
+<div class="sec"><h2>🤖 Bot y equipo</h2>
+<div class="pair"><div class="you">mete a Sara de admin, 310 111 2233</div><div class="bot">Entendí: <code>admin 3101112233</code></div></div>
+<div class="pair"><div class="you">apaga el bot con el cliente 300 987 6543</div><div class="bot">Entendí: <code>bot off 3009876543</code></div></div>
+</div>
+
+<div class="sec"><h2>🤔 Cuando no está seguro, pregunta</h2>
+<div class="pair"><div class="you">aprueba el de Camila</div><div class="bot">Hay dos pedidos de Camila (#110 y #109), ¿cuál apruebo?</div></div>
+<div class="pair"><div class="you">cuánto vendimos hoy</div><div class="bot">No tengo un comando para ver las ventas del día.</div></div>
+</div>
+
+<ul class="note">
+<li>Para un pedido, di el <b>número</b>, el <b>nombre del cliente</b> o el <b>turno</b>. Si hay duda, el bot pregunta y no hace nada.</li>
+<li>Los comandos de siempre siguen funcionando. Escribe <b>ayuda</b> para ver la lista.</li>
+<li>Los números de los ejemplos son inventados.</li>
+</ul>
+</body></html>
