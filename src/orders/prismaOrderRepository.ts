@@ -7,7 +7,7 @@ type Row = {
   id: string; number: number; customerPhone: string; customerName: string; items: unknown;
   deliveryAddress: string; zone: string; deliveryLat: number | null; deliveryLng: number | null; deliveryFeeCop: number; subtotalCop: number;
   totalCop: number; paymentMethod: string; proofImagePath: string | null; proofCheck: string | null; status: string;
-  createdAt: Date; reviewedBy: string | null; reviewedAt: Date | null;
+  createdAt: Date; reviewedBy: string | null; reviewedAt: Date | null; kitchenTurn?: string | null;
 };
 
 function toOrder(row: Row): Order {
@@ -31,6 +31,7 @@ function toOrder(row: Row): Order {
     createdAt: row.createdAt,
     reviewedBy: row.reviewedBy,
     reviewedAt: row.reviewedAt,
+    kitchenTurn: row.kitchenTurn ?? null,
   };
 }
 
@@ -53,6 +54,10 @@ export class PrismaOrderRepository implements OrderRepository {
   async findByNumber(number: number): Promise<Order | null> {
     const row = await this.prisma.order.findUnique({ where: { number } });
     return row ? toOrder(row as Row) : null;
+  }
+
+  async setKitchenTurn(id: string, turn: string): Promise<Order> {
+    return toOrder(await this.prisma.order.update({ where: { id }, data: { kitchenTurn: turn } }));
   }
 
   async attachProof(id: string, proofImagePath: string, proofCheck: string | null): Promise<Order> {

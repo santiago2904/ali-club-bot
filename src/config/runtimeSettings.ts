@@ -22,6 +22,8 @@ export interface RuntimeSettings {
   soldOut?: string[];
   /** Epoch ms (next midnight): tomorrow the kitchen is stocked again. */
   soldOutUntil?: number | null;
+  /** Products running late today: id → extra minutes (0 = late, time unknown). Same midnight as soldOut. */
+  delayed?: Record<string, number>;
   /** Sector fees set from the chat: overrides of the built-in sectors and sectors added later. Kept until changed. */
   zoneFees?: Record<string, number>;
   /** Sectors with no delivery today (rain: the bikes cannot get up there). */
@@ -70,6 +72,9 @@ export function hydrateSettings(raw: unknown): void {
     next.zoneFees = r.zoneFees as Record<string, number>;
   }
   if (strings(r.zonesOff)) next.zonesOff = r.zonesOff;
+  if (r.delayed && typeof r.delayed === "object" && Object.values(r.delayed).every((v) => typeof v === "number")) {
+    next.delayed = r.delayed as Record<string, number>;
+  }
   if (typeof r.zonesOffUntil === "number") next.zonesOffUntil = r.zonesOffUntil;
   state = next;
 }
@@ -165,7 +170,23 @@ export function soldOut(now: Date = new Date()): string[] {
 export function setSoldOut(ids: string[], out: boolean, now: Date = new Date()): void {
   const current = soldOut(now);
   const list = out ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.includes(id));
-  update({ soldOut: list, soldOutUntil: nextMidnight(now) });
+  update({ soldOut: list, delayed: delayed(now), soldOutUntil: nextMidnight(now) });
+}
+
+/** Products running late today; empty once midnight passes. */
+export function delayed(now: Date = new Date()): Record<string, number> {
+  if (!state.delayed || !state.soldOutUntil || now.getTime() >= state.soldOutUntil) return {};
+  return state.delayed;
+}
+
+export function setDelayed(ids: string[], minutes: number | null, now: Date = new Date()): void {
+  const next = { ...delayed(now) };
+  for (const id of ids) {
+    if (minutes === null) delete next[id];
+    else next[id] = minutes;
+  }
+  // Shares the midnight of the sold-out list: both describe today's kitchen.
+  update({ delayed: next, soldOut: soldOut(now), soldOutUntil: nextMidnight(now) });
 }
 
 export function zoneFees(): Record<string, number> {

@@ -27,6 +27,7 @@ model Order {
   createdAt       DateTime  @default(now())
   reviewedBy      String?
   reviewedAt      DateTime?
+  kitchenTurn     String?
 }
 
 model Conversation {

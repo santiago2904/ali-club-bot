@@ -23,6 +23,7 @@ export interface OrderRepository {
   findByNumber(number: number): Promise<Order | null>;
   /** Atomically stores the proof AND moves the order to pending_review. */
   attachProof(id: string, proofImagePath: string, proofCheck: string | null): Promise<Order>;
+  setKitchenTurn(id: string, turn: string): Promise<Order>;
   /**
    * Conditionally transitions the order from `expectedFrom` to `to` in a single
    * atomic write. Returns the updated order, or null if the order was no longer

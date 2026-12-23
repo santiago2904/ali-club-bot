@@ -1,4 +1,4 @@
-import { CATALOG_ENABLED, getMenu, findProduct, isSoldOut } from "../config/menu";
+import { CATALOG_ENABLED, delayText, getMenu, findProduct, isSoldOut } from "../config/menu";
 import type { OrderService } from "../orders/orderService";
 import type { Session, SessionStore } from "../sessions/sessionStore";
 import { contactLabel, type WhatsAppClient } from "../whatsapp/client";
@@ -67,7 +67,7 @@ export async function runTool(
 
   switch (name) {
     case "get_menu": {
-      const lines = getMenu().map((p) => `- ${p.id}: ${p.name} — ${cop(p.priceCop)}${isSoldOut(p.id) ? " (AGOTADO hoy, no se puede pedir)" : ""}`);
+      const lines = getMenu().map((p) => `- ${p.id}: ${p.name} — ${cop(p.priceCop)}${isSoldOut(p.id) ? " (AGOTADO hoy, no se puede pedir)" : delayText(p.id) ? ` (${delayText(p.id)})` : ""}`);
       return { result: `Menú:\n${lines.join("\n")}` };
     }
 
@@ -94,7 +94,8 @@ export async function runTool(
       if (existing) existing.quantity += qty;
       else draft.items.push({ productId: product.id, name: product.name, quantity: qty, unitPriceCop: product.priceCop, ...(notes ? { notes } : {}) });
       ctx.store.save(ctx.session);
-      return { result: `Agregado: ${qty} x ${product.name}${notes ? ` (${notes})` : ""}.` };
+      const late = delayText(product.id);
+      return { result: `Agregado: ${qty} x ${product.name}${notes ? ` (${notes})` : ""}.${late ? ` OJO: ${product.name} ${late}. Avísale al cliente y pregúntale si igual lo quiere.` : ""}` };
     }
 
     case "set_item_notes": {
@@ -131,7 +132,7 @@ export async function runTool(
       const lines = orders.map((o, i) => {
         const mins = Math.max(0, Math.round((now - o.createdAt.getTime()) / 60_000));
         const items = o.items.map(itemLabel).join(", ");
-        return `Pedido ${i + 1} (hace ${mins} min, ${cop(o.totalCop)}, ${isPickup(o) ? "para recoger" : "a domicilio"}): ${items} — ${statusText(o)}.`;
+        return `Pedido ${i + 1} (hace ${mins} min, ${cop(o.totalCop)}, ${isPickup(o) ? "para recoger" : "a domicilio"}): ${items} — ${statusText(o)}${o.kitchenTurn ? `, turno en cocina ${o.kitchenTurn} (este número SÍ se le dice al cliente)` : ""}.`;
       });
       return {
         result: [

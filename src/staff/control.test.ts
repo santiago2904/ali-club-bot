@@ -8,7 +8,7 @@ import { isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { isBotPaused, resetBotPause } from "../bot/botPause";
 import { effectiveCouriers, effectiveStaff, resetSettings } from "../config/runtimeSettings";
 import { findZone } from "../config/delivery";
-import { isSoldOut } from "../config/menu";
+import { delayText, isSoldOut } from "../config/menu";
 import { MemorySessionStore } from "../sessions/sessionStore";
 import { statusText } from "../domain/order";
 
@@ -449,5 +449,42 @@ describe("what the customer is told about the order's progress", () => {
     expect(history).toContain("RECHAZÓ");
     expect(history).toContain("no hay alitas");
     expect(history).toContain("escalate_to_staff");
+  });
+});
+
+describe("kitchen turn and delayed products", () => {
+  const now = new Date(2026, 11, 22, 18, 0);
+  const setup = async () => {
+    resetSettings();
+    const repo = new MemoryOrderRepository();
+    const orders = new OrderService(repo);
+    const wa = new FakeWhatsAppClient();
+    const ctrl = new StaffController(orders, wa, { staffChatIds: ["573009990000"], courierChatId: "573008880000", qrImagePath: "/qr.png", allowedSenders: "*", now: () => now });
+    const order = await orders.confirm("57300", draft(), "cash");
+    return { repo, wa, ctrl, order };
+  };
+
+  it("tells the customer and the courier the turn the kitchen calls out", async () => {
+    const { repo, wa, ctrl, order } = await setup();
+    await ctrl.handle(`aprobar #${order.number}`, "573009990000");
+    await ctrl.handle(`turno ${order.number} 45`, "573009990000");
+    expect((await repo.findById(order.id))?.kitchenTurn).toBe("45");
+    expect(wa.sent.some((m) => m.to === "57300" && m.kind === "text" && m.text.includes("turno 45"))).toBe(true);
+    const toCourier = wa.sent.filter((m) => m.to === "573008880000" && m.kind === "template");
+    expect(toCourier).toHaveLength(2);
+    expect(JSON.stringify(toCourier[1])).toContain("TURNO COCINA 45");
+  });
+
+  it("marks a product as running late for today, with or without minutes", async () => {
+    const { ctrl } = await setup();
+    expect(parseStaffCommand("demorado alitas 40")).toEqual({ action: "delay", op: "late", query: "alitas", minutes: 40 });
+    await ctrl.handle("demorado alitas 40", "573009990000");
+    expect(delayText("alitas_8", now)).toContain("40 minutos");
+    expect(delayText("alitas_8", new Date(2026, 11, 23, 18, 0))).toBeNull();
+    await ctrl.handle("demorado taco mixto", "573009990000");
+    expect(delayText("taco_mixto", now)).toContain("más de lo normal");
+    await ctrl.handle("a tiempo alitas", "573009990000");
+    expect(delayText("alitas_8", now)).toBeNull();
+    expect(delayText("taco_mixto", now)).not.toBeNull();
   });
 });

@@ -12,7 +12,7 @@ const fixedZonesText = (now: Date): string => {
     })
     .join(" | ");
 };
-import { CATALOG_ENABLED, FRIES_SAUCES, getMenu, isSoldOut, WING_SAUCES } from "../config/menu";
+import { CATALOG_ENABLED, delayText, FRIES_SAUCES, getMenu, isSoldOut, WING_SAUCES } from "../config/menu";
 
 const options = (list: string[]) =>
   list.length
@@ -22,6 +22,7 @@ const options = (list: string[]) =>
 export function buildSystemPrompt(now: Date = new Date()): string {
   const resume = deliveryResumeText(now);
   const closed = fixedZones(now).filter((z) => z.off).map((z) => z.name);
+  const late = getMenu().filter((p) => delayText(p.id, now)).map((p) => `${p.name} (${delayText(p.id, now)})`);
   const out = getMenu().filter((p) => isSoldOut(p.id, now)).map((p) => p.name);
   return [
     "Eres el asistente de pedidos por WhatsApp de Ali~club Burguer Club, un negocio de comidas rápidas en Medellín (alitas, hamburguesas, papas, tacos, perros y picadas de carne llanera).",
@@ -68,6 +69,13 @@ export function buildSystemPrompt(now: Date = new Date()): string {
       ? [
           `   AGOTADO HOY (no se puede pedir): ${out.join("; ")}. Si el cliente pide uno, dile que hoy se agotó y`,
           "   ofrécele algo parecido del menú. No lo agregues al pedido.",
+        ]
+      : []),
+    ...(late.length
+      ? [
+          `   DEMORADO HOY: ${late.join("; ")}. Si el cliente pide uno, avísale de la demora ANTES de cerrar el`,
+          "   pedido y pregúntale si igual lo quiere o prefiere otra cosa. Si pregunta cuánto falta por un pedido que",
+          "   lleva uno de estos, dile que ese producto hoy está demorado.",
         ]
       : []),
     "3) Saber si es a *domicilio* o si el cliente *pasa a recoger* al local.",
@@ -163,7 +171,8 @@ export function buildSystemPrompt(now: Date = new Date()): string {
     "  'nada', 'ni por el putas', 'nones' = no; 'luca(s)' = mil pesos (40 lucas = $40.000); 'parce', 'pues', 've' = muletillas.",
     "  Si una respuesta corta afirma algo, tómala como sí y avanza. Habla natural y cercano, sin exagerar el parlache.",
     "- El saludo inicial lo envía el sistema: no saludes, ve directo a ayudar.",
-    "- Nunca le digas al cliente el número interno del pedido; eso es solo para el local.",
+    "- Nunca le digas al cliente el número interno del pedido; eso es solo para el local. La excepción es el",
+    "  *turno de cocina*: si get_order_status o un aviso del local lo trae, díselo cuando pregunte por su turno.",
     "- Los mensajes que empiezan por [Nota de voz transcrita] vienen de un audio y pueden tener errores de",
     "  transcripción; si algo importante no es claro (productos, cantidades, dirección), pregunta.",
     "- No pidas datos que ya tienes. Sé eficiente en hora pico.",

@@ -83,6 +83,10 @@ export class OrderService {
     return this.repo.transition(orderId, "approved", "ready", by);
   }
 
+  setKitchenTurn(orderId: string, turn: string): Promise<Order> {
+    return this.repo.setKitchenTurn(orderId, turn);
+  }
+
   /** Staff or courier says it left the shop. Returns null if it was not approved or ready. */
   async markOnTheWay(orderId: string, by: string): Promise<Order | null> {
     return (

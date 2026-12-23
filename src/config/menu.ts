@@ -1,4 +1,4 @@
-import { soldOut } from "./runtimeSettings";
+import { delayed, soldOut } from "./runtimeSettings";
 export interface Product {
   id: string;
   name: string;
@@ -105,6 +105,13 @@ export function findProduct(id: string): Product | undefined {
 
 export function findProductByRetailerId(retailerId: string): Product | undefined {
   return MENU.find((p) => p.retailerId === retailerId);
+}
+
+/** "unos 40 min más" / "más de lo normal" for a product running late today; null when on time. */
+export function delayText(id: string, now: Date = new Date()): string | null {
+  const d = delayed(now);
+  if (!(id in d)) return null;
+  return d[id] > 0 ? `hoy está demorado: unos ${d[id]} minutos` : "hoy está demorado más de lo normal";
 }
 
 export const isSoldOut = (id: string, now: Date = new Date()): boolean => soldOut(now).includes(id);

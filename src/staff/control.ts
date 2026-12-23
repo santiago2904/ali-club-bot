@@ -2,9 +2,9 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
 import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { findZone, fixedZones, isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
-import { getMenu, isSoldOut, searchProducts } from "../config/menu";
+import { delayText, getMenu, isSoldOut, searchProducts } from "../config/menu";
 import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
-import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, removeStaff, setCouriers, setSoldOut, setZoneFee, setZoneOff } from "../config/runtimeSettings";
+import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, removeStaff, setCouriers, setDelayed, setSoldOut, setZoneFee, setZoneOff } from "../config/runtimeSettings";
 import { OrderService } from "../orders/orderService";
 import { SESSION_STORE, type SessionStore } from "../sessions/sessionStore";
 import { contactLabel, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
@@ -17,6 +17,8 @@ export type StaffCommand =
   | { action: "delivery"; on: boolean; until?: { h: number; m: number } }
   | { action: "courier"; phones: string[] | null }
   | { action: "staff"; op: "add" | "remove" | "list"; phones: string[] }
+  | { action: "turn"; orderNumber: number; turn: string }
+  | { action: "delay"; op: "late" | "ontime" | "list"; query: string; minutes?: number }
   | { action: "stock"; op: "out" | "back" | "list"; query: string }
   | { action: "zone"; op: "fee" | "off" | "on" | "list"; name: string; feeCop?: number }
   | { action: "status" }
@@ -46,6 +48,8 @@ function parsePhones(raw: string): string[] {
 const STAFF_RE = /^admins?(?:\s+(quitar|sacar|borrar|eliminar))?(?:\s+([\d\s+,;\/y-]{7,80}))?$/i;
 const STATUS_RE = /^estado$/i;
 const STOCK_RE = /^(agotad[oa]s?|se agot[oó]|disponibles?|ya hay)(?:\s+(.{2,60}))?$/i;
+const TURN_RE = /^turno\s+#?(\d+)\s+#?([a-z]?\d{1,4})$/i;
+const DELAY_RE = /^(demorad[oa]s?|a tiempo|normal)(?:\s+(.{2,60}?))?(?:\s+(\d{1,3})\s*(?:min(?:utos)?)?)?$/i;
 const ZONES_RE = /^sectores$/i;
 const ZONE_RE = /^sector\s+(.{2,40}?)\s+(on|off|si|sí|no|\$?\s?\d[\d.,]*\s?(?:mil|k)?)$/i;
 
@@ -69,6 +73,15 @@ export function parseStaffCommand(text: string): StaffCommand | null {
   const delivered = DELIVERED_RE.exec(t);
   if (delivered) return { action: "delivered", orderNumber: Number(delivered[1]) };
   if (STATUS_RE.test(t)) return { action: "status" };
+  const turn = TURN_RE.exec(t);
+  if (turn) return { action: "turn", orderNumber: Number(turn[1]), turn: turn[2].toUpperCase() };
+  const delay = DELAY_RE.exec(t);
+  if (delay) {
+    const query = (delay[2] ?? "").trim();
+    const late = /^demorad/i.test(delay[1]);
+    if (!query) return { action: "delay", op: "list", query: "" };
+    return { action: "delay", op: late ? "late" : "ontime", query, ...(late && delay[3] ? { minutes: Number(delay[3]) } : {}) };
+  }
   const stock = STOCK_RE.exec(t);
   if (stock) {
     const query = (stock[2] ?? "").trim();
@@ -182,9 +195,61 @@ export class StaffController {
           `🛵 Domicilios: ${isDeliveryEnabled(now) ? "ACTIVOS" : resume ? `APAGADOS hasta las ${resume}` : "APAGADOS (domicilio on para activar)"}`,
           `👤 Domiciliarios: ${couriers.length ? couriers.map((c) => `+${c}`).join(", ") : "ninguno (domiciliario <número> para asignar)"}`,
           `🧑‍🍳 Admins extra de hoy: ${extraStaff(now).map((c) => `+${c}`).join(", ") || "ninguno (admin <número> para agregar)"}`,
+          `🐢 Demorado hoy: ${getMenu().filter((p) => delayText(p.id, now)).map((p) => p.name).join(", ") || "nada"}`,
           `🚫 Agotado hoy: ${getMenu().filter((p) => isSoldOut(p.id, now)).map((p) => p.name).join(", ") || "nada"}`,
           `⛔ Sectores sin domicilio hoy: ${fixedZones(now).filter((z) => z.off).map((z) => z.name).join(", ") || "ninguno"}`,
         ].join("\n"),
+      );
+      return true;
+    }
+
+    if (cmd.action === "turn") {
+      const order = await this.orders.getByNumber(cmd.orderNumber);
+      if (!order || ["cancelled", "rejected", "delivered"].includes(order.status)) {
+        await this.whatsapp.sendText(reviewedBy, `No encontré un pedido abierto con el número #${cmd.orderNumber}. Ejemplo: turno 12 45 (pedido 12 del bot, turno 45 de cocina)`);
+        return true;
+      }
+      const updated = await this.orders.setKitchenTurn(order.id, cmd.turn);
+      await this.tellCustomer(
+        order.customerPhone,
+        `El turno de cocina del pedido es el ${cmd.turn}; ese número SÍ se le puede decir al cliente.`,
+        isPickup(order)
+          ? `Tu pedido tiene el *turno ${cmd.turn}*. Cuando pases al local, pregunta por ese número. 🍗`
+          : `Tu pedido tiene el *turno ${cmd.turn}* en cocina. 🍗`,
+      );
+      // The courier already got the order with the bot's number; send it again with the one the kitchen calls out.
+      const again = !isPickup(order) && ["approved", "ready", "on_the_way"].includes(order.status) ? await this.notifyCouriers(updated) : { ok: [] };
+      await this.whatsapp.sendText(
+        reviewedBy,
+        `🔢 Pedido #${order.number} = turno ${cmd.turn} en cocina. Ya se lo dije al cliente${again.ok.length ? " y al domiciliario" : ""}.`,
+      );
+      return true;
+    }
+
+    if (cmd.action === "delay") {
+      const now = this.config?.now() ?? new Date();
+      const lateNow = () => getMenu().filter((p) => delayText(p.id, now)).map((p) => `• ${p.name} (${delayText(p.id, now)})`).join("\n") || "nada";
+      if (cmd.op === "list") {
+        await this.whatsapp.sendText(reviewedBy, `🐢 Demorado hoy:\n${lateNow()}\n\nMarcar: demorado alitas 40\nQuitar: a tiempo alitas`);
+        return true;
+      }
+      if (cmd.op === "ontime" && /^todo$/i.test(cmd.query)) {
+        setDelayed(getMenu().map((p) => p.id), null, now);
+        await this.whatsapp.sendText(reviewedBy, "✅ Listo: ya no hay nada marcado como demorado.");
+        return true;
+      }
+      const found = searchProducts(cmd.query);
+      if (!found.length) {
+        await this.whatsapp.sendText(reviewedBy, `⚠️ No encontré "${cmd.query}" en el menú. No cambié nada. Ejemplos: demorado alitas 40 · demorado hamburguesa`);
+        return true;
+      }
+      setDelayed(found.map((p) => p.id), cmd.op === "late" ? cmd.minutes ?? 0 : null, now);
+      const names = found.map((p) => `• ${p.name}`).join("\n");
+      await this.whatsapp.sendText(
+        reviewedBy,
+        cmd.op === "late"
+          ? `🐢 Marcado como DEMORADO por hoy${cmd.minutes ? ` (unos ${cmd.minutes} min)` : ""}:\n${names}\n\nEl bot le avisa al cliente antes de tomarlo. Para quitarlo: a tiempo ${cmd.query}`
+          : `✅ Otra vez a tiempo:\n${names}`,
       );
       return true;
     }
@@ -451,7 +516,7 @@ export class StaffController {
     for (const courier of couriers) {
       try {
         await this.whatsapp.sendTemplate(courier, "domicilio_asignado", [
-          String(order.number),
+          order.kitchenTurn ? `${order.number} · TURNO COCINA ${order.kitchenTurn}` : String(order.number),
           order.customerName,
           contactLabel(order.customerPhone),
           order.deliveryAddress,
