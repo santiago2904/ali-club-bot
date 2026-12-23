@@ -475,6 +475,16 @@ describe("kitchen turn and delayed products", () => {
     expect(JSON.stringify(toCourier[1])).toContain("TURNO COCINA 45");
   });
 
+  it("approves and gives the turn in one step", async () => {
+    const { repo, wa, ctrl, order } = await setup();
+    await ctrl.handle(`aprobar ${order.number} 45`, "573009990000");
+    expect(await repo.findById(order.id)).toMatchObject({ status: "approved", kitchenTurn: "45" });
+    expect(wa.sent.some((m) => m.to === "57300" && m.kind === "text" && m.text.includes("turno es el *45*"))).toBe(true);
+    const toCourier = wa.sent.filter((m) => m.to === "573008880000" && m.kind === "template");
+    expect(toCourier).toHaveLength(1);
+    expect(JSON.stringify(toCourier[0])).toContain("TURNO COCINA 45");
+  });
+
   it("marks a product as running late for today, with or without minutes", async () => {
     const { ctrl } = await setup();
     expect(parseStaffCommand("demorado alitas 40")).toEqual({ action: "delay", op: "late", query: "alitas", minutes: 40 });

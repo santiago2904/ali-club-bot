@@ -464,12 +464,17 @@ export class StaffController {
       return true;
     }
 
+    // "aprobar 12 45": approve and give the kitchen's turn in one step.
+    const turn = cmd.action === "approve" ? /^(?:turno\s*)?#?([a-z]?\d{1,4})$/i.exec(cmd.reason ?? "")?.[1].toUpperCase() : undefined;
+    if (turn) order = await this.orders.setKitchenTurn(order.id, turn);
+    const turnText = turn ? ` Tu turno es el *${turn}*.` : "";
+
     if (cmd.action === "approve") {
       if (isPickup(order)) {
         await this.tellCustomer(
           order.customerPhone,
-          "El local confirmó el pedido; está en preparación.",
-          "¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗 Es para recoger en el local: te avisamos cuando esté listo.",
+          `El local confirmó el pedido; está en preparación.${turn ? ` Turno de cocina ${turn} (sí se le dice al cliente).` : ""}`,
+          `¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗${turnText} Es para recoger en el local: te avisamos cuando esté listo.`,
         );
         await this.whatsapp.sendText(
           reviewedBy,
@@ -479,8 +484,8 @@ export class StaffController {
       }
       await this.tellCustomer(
         order.customerPhone,
-        "El local confirmó el pedido; está en preparación y todavía NO ha salido.",
-        `¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗 Te avisamos cuando salga para ${order.deliveryAddress}.`,
+        `El local confirmó el pedido; está en preparación y todavía NO ha salido.${turn ? ` Turno de cocina ${turn} (sí se le dice al cliente).` : ""}`,
+        `¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗${turnText} Te avisamos cuando salga para ${order.deliveryAddress}.`,
       );
       const { ok, failed } = await this.notifyCouriers(order);
       const courierNote =
