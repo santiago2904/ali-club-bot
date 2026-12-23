@@ -50,7 +50,7 @@ export class MemoryOrderRepository implements OrderRepository {
   }
 
   async findApprovedSince(since: Date): Promise<Order[]> {
-    return [...this.orders.values()].filter((o) => ["approved", "ready", "delivered"].includes(o.status) && o.createdAt >= since);
+    return [...this.orders.values()].filter((o) => ["approved", "ready", "on_the_way", "delivered"].includes(o.status) && o.createdAt >= since);
   }
 
   async findByPhoneSince(phone: string, since: Date): Promise<Order[]> {

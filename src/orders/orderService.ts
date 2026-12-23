@@ -83,9 +83,18 @@ export class OrderService {
     return this.repo.transition(orderId, "approved", "ready", by);
   }
 
+  /** Staff or courier says it left the shop. Returns null if it was not approved or ready. */
+  async markOnTheWay(orderId: string, by: string): Promise<Order | null> {
+    return (
+      (await this.repo.transition(orderId, "ready", "on_the_way", by)) ??
+      (await this.repo.transition(orderId, "approved", "on_the_way", by))
+    );
+  }
+
   /** Staff or courier says it was handed over. Returns null if it was not approved or ready. */
   async markDelivered(orderId: string, by: string): Promise<Order | null> {
     return (
+      (await this.repo.transition(orderId, "on_the_way", "delivered", by)) ??
       (await this.repo.transition(orderId, "ready", "delivered", by)) ??
       (await this.repo.transition(orderId, "approved", "delivered", by))
     );

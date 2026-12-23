@@ -115,6 +115,13 @@ describe("Orchestrator.handleOrder", () => {
 
 describe("Orchestrator.handleLocation", () => {
 
+  it("explains what to do when a live location (or another unreadable message) arrives", async () => {
+    const { orch, store, whatsapp } = build(new ScriptedLlm([])); // must not be used
+    await orch.handleUnsupported("57300");
+    expect(whatsapp.sent.some((m) => m.kind === "text" && m.text.includes("ubicación actual"))).toBe(true);
+    expect(JSON.stringify(store.get("57300").history)).toContain("tiempo real");
+  });
+
   it("quotes delivery by distance and stores it on the draft", async () => {
     const { orch, store } = build(new ScriptedLlm([]));
     await orch.handleLocation("57300", 6.2564, -75.621668);

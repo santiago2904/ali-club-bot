@@ -9,6 +9,8 @@ import { isBotPaused, resetBotPause } from "../bot/botPause";
 import { effectiveCouriers, effectiveStaff, resetSettings } from "../config/runtimeSettings";
 import { findZone } from "../config/delivery";
 import { isSoldOut } from "../config/menu";
+import { MemorySessionStore } from "../sessions/sessionStore";
+import { statusText } from "../domain/order";
 
 function draft(): OrderDraft {
   return {
@@ -407,5 +409,45 @@ describe("sold out products and sectors", () => {
     await ctrl.handle("sector belencito off", "573009990000");
     await ctrl.handle("sector belencito on", "573009990000");
     expect(findZone("Belencito Corazón", now)?.off).toBe(false);
+  });
+});
+
+describe("what the customer is told about the order's progress", () => {
+  const setup = async () => {
+    const repo = new MemoryOrderRepository();
+    const orders = new OrderService(repo);
+    const wa = new FakeWhatsAppClient();
+    const store = new MemorySessionStore();
+    const ctrl = new StaffController(orders, wa, undefined, store);
+    const order = await orders.confirm("57300", draft(), "cash");
+    const toCustomer = () => wa.sent.filter((m) => m.to === "57300").map((m) => (m.kind === "text" ? m.text : "")).join("\n");
+    return { repo, orders, wa, store, ctrl, order, toCustomer };
+  };
+
+  it("never says a delivery is on its way until someone says it left", async () => {
+    const { repo, ctrl, order, toCustomer } = await setup();
+    await ctrl.handle(`aprobar #${order.number}`, "cocina");
+    await ctrl.handle(`listo #${order.number}`, "cocina");
+    expect(toCustomer()).not.toMatch(/en camino|saliendo|Pronto llega/i);
+    expect(statusText((await repo.findById(order.id))!)).toContain("NO va en camino");
+    await ctrl.handle(`salio #${order.number}`, "cocina");
+    expect((await repo.findById(order.id))?.status).toBe("on_the_way");
+    expect(toCustomer()).toContain("va en camino");
+    await ctrl.handle(`entregado #${order.number}`, "cocina");
+    expect((await repo.findById(order.id))?.status).toBe("delivered");
+  });
+
+  it("parses the ways of saying it left", () => {
+    expect(parseStaffCommand("salió #9")).toEqual({ action: "onway", orderNumber: 9 });
+    expect(parseStaffCommand("en camino 9")).toEqual({ action: "onway", orderNumber: 9 });
+  });
+
+  it("leaves the rejection and its reason in the customer's chat history", async () => {
+    const { ctrl, order, store } = await setup();
+    await ctrl.handle(`rechazar #${order.number} no hay alitas`, "cocina");
+    const history = JSON.stringify(store.get("57300").history);
+    expect(history).toContain("RECHAZÓ");
+    expect(history).toContain("no hay alitas");
+    expect(history).toContain("escalate_to_staff");
   });
 });

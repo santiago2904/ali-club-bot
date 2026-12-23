@@ -32,7 +32,7 @@ const CLOSED_NOTICE_EVERY_MS = 30 * 60 * 1000;
 /** How far back the bot reads what staff told the customer. */
 const STAFF_CONTEXT_MS = 3 * 60 * 60 * 1000;
 /** Orders the customer is still waiting on. */
-const ACTIVE_STATUSES: string[] = ["awaiting_payment", "pending_review", "approved", "ready"];
+const ACTIVE_STATUSES: string[] = ["awaiting_payment", "pending_review", "approved", "ready", "on_the_way"];
 
 const cop = (n: number) => `$${n.toLocaleString("es-CO")}`;
 
@@ -240,6 +240,19 @@ export class Orchestrator {
     this.appendExchange(session, ["[Pedido desde el catálogo]", ...lines].join("\n"), reply);
     await this.whatsapp.sendText(phone, reply);
     await this.askNextDeliveryStep(phone, session);
+    return [reply];
+  }
+
+  /** A message WhatsApp does not deliver to bots. The usual one: a live location instead of a fixed pin. */
+  async handleUnsupported(phone: string): Promise<string[]> {
+    if (!this.isOpenFor(phone)) return this.handleText(phone, "");
+    await this.store.load(phone);
+    const session = this.store.get(phone);
+    const reply =
+      "No pude abrir ese mensaje 🙏 Si era tu ubicación: WhatsApp no nos entrega la ubicación *en tiempo real*. " +
+      "Envíala así: 📎 > Ubicación > *Enviar mi ubicación actual*. Si era otra cosa, escríbemela en texto.";
+    this.appendExchange(session, "[El cliente envió un mensaje que WhatsApp no entrega al bot; puede ser una ubicación en tiempo real]", reply);
+    await this.whatsapp.sendText(phone, reply);
     return [reply];
   }
 

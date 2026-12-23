@@ -6,12 +6,14 @@ import { getMenu, isSoldOut, searchProducts } from "../config/menu";
 import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
 import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, removeStaff, setCouriers, setSoldOut, setZoneFee, setZoneOff } from "../config/runtimeSettings";
 import { OrderService } from "../orders/orderService";
+import { SESSION_STORE, type SessionStore } from "../sessions/sessionStore";
 import { contactLabel, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 
 export type StaffCommand =
   | { action: "approve" | "reject"; orderNumber: number; reason?: string }
   | { action: "ready"; orderNumber: number }
   | { action: "delivered"; orderNumber: number }
+  | { action: "onway"; orderNumber: number }
   | { action: "delivery"; on: boolean; until?: { h: number; m: number } }
   | { action: "courier"; phones: string[] | null }
   | { action: "staff"; op: "add" | "remove" | "list"; phones: string[] }
@@ -22,6 +24,7 @@ export type StaffCommand =
 
 const RE = /^(aprobar|rechazar)\s+#?(\d+)\s*(.*)$/i;
 const READY_RE = /^listo\s+#?(\d+)$/i;
+const ONWAY_RE = /^(?:sali[oó]|sale|en camino|va en camino|despachado)\s+#?(\d+)$/i;
 const DELIVERED_RE = /^entregad[oa]\s+#?(\d+)$/i;
 const BOT_RE = /^bot\s+(on|off)(?:\s+(\+?[\d\s-]{7,20}))?$/i;
 const DELIVERY_RE = /^domicilios?\s+(on|off|si|sí|no)(?:\s+hasta(?:\s+las?)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.?\s?m\.?|p\.?\s?m\.?)?)?$/i;
@@ -61,6 +64,8 @@ export function parseStaffCommand(text: string): StaffCommand | null {
     const phone = normalizePhone(bot[2] ?? "");
     return { action: "bot", on: bot[1].toLowerCase() === "on", ...(phone ? { phone } : {}) };
   }
+  const onway = ONWAY_RE.exec(t);
+  if (onway) return { action: "onway", orderNumber: Number(onway[1]) };
   const delivered = DELIVERED_RE.exec(t);
   if (delivered) return { action: "delivered", orderNumber: Number(delivered[1]) };
   if (STATUS_RE.test(t)) return { action: "status" };
@@ -111,7 +116,26 @@ export class StaffController {
     private orders: OrderService,
     @Inject(WHATSAPP_CLIENT) private whatsapp: WhatsAppClient,
     @Optional() @Inject(BOT_CONFIG) private config?: BotConfig,
+    @Optional() @Inject(SESSION_STORE) private store?: SessionStore,
   ) {}
+
+  /**
+   * Tells the customer and writes it in their chat history: without it the bot does not know
+   * what the shop decided, and cannot make sense of what the customer answers next.
+   */
+  private async tellCustomer(phone: string, note: string, text: string): Promise<void> {
+    await this.whatsapp.sendText(phone, text);
+    if (!this.store) return;
+    try {
+      await this.store.load(phone);
+      const session = this.store.get(phone);
+      session.history.push({ role: "user", content: [{ type: "text", text: `[Aviso del local, no lo escribió el cliente] ${note}` }] });
+      session.history.push({ role: "assistant", content: [{ type: "text", text }] });
+      this.store.save(session);
+    } catch (err) {
+      console.error("Could not note the shop's decision in the chat history:", (err as Error).message);
+    }
+  }
 
   /** Quick-reply buttons from the staff template: "proof:<number>" or "approve:<number>". */
   async handleButton(payload: string, reviewedBy: string): Promise<void> {
@@ -321,6 +345,21 @@ export class StaffController {
       return true;
     }
 
+    if (cmd.action === "onway") {
+      const order = await this.orders.getByNumber(cmd.orderNumber);
+      if (!order) {
+        await this.whatsapp.sendText(reviewedBy, `No encontré el pedido #${cmd.orderNumber}.`);
+      } else if (isPickup(order)) {
+        await this.whatsapp.sendText(reviewedBy, `El pedido #${order.number} es para recoger en el local. Usa: listo #${order.number}`);
+      } else if (!(await this.orders.markOnTheWay(order.id, reviewedBy))) {
+        await this.whatsapp.sendText(reviewedBy, `El pedido #${order.number} no se puede marcar en camino (estado: ${order.status}). Debe estar aprobado.`);
+      } else {
+        await this.tellCustomer(order.customerPhone, "El pedido ya salió del local con el domiciliario.", "¡Tu pedido ya salió y va en camino! 🛵");
+        await this.whatsapp.sendText(reviewedBy, `🛵 Le avisé al cliente que el pedido #${order.number} va en camino. Al entregarlo: entregado #${order.number}`);
+      }
+      return true;
+    }
+
     if (cmd.action === "ready") {
       const order = await this.orders.getByNumber(cmd.orderNumber);
       if (!order) {
@@ -328,13 +367,19 @@ export class StaffController {
       } else if (!(await this.orders.markReady(order.id, reviewedBy))) {
         await this.whatsapp.sendText(reviewedBy, `El pedido #${order.number} no se puede marcar listo (estado: ${order.status}). Debe estar aprobado.`);
       } else {
-        await this.whatsapp.sendText(
+        await this.tellCustomer(
           order.customerPhone,
+          isPickup(order) ? "El pedido ya está listo para recoger." : "El pedido ya está listo en cocina; todavía NO ha salido con el domiciliario.",
           isPickup(order)
             ? "¡Tu pedido está listo! 🍗 Ya puedes pasar por él al local."
-            : "¡Tu pedido está listo y ya va saliendo para tu dirección! 🛵",
+            : "¡Tu pedido ya está listo! 🍗 Te avisamos apenas salga con el domiciliario.",
         );
-        await this.whatsapp.sendText(reviewedBy, `📣 Le avisé al cliente que el pedido #${order.number} está listo.`);
+        await this.whatsapp.sendText(
+          reviewedBy,
+          isPickup(order)
+            ? `📣 Le avisé al cliente que el pedido #${order.number} está listo.`
+            : `📣 Le avisé al cliente que el pedido #${order.number} está listo (aún sin salir). Cuando salga escribe: salio #${order.number}`,
+        );
       }
       return true;
     }
@@ -356,8 +401,9 @@ export class StaffController {
 
     if (cmd.action === "approve") {
       if (isPickup(order)) {
-        await this.whatsapp.sendText(
+        await this.tellCustomer(
           order.customerPhone,
+          "El local confirmó el pedido; está en preparación.",
           "¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗 Es para recoger en el local: te avisamos cuando esté listo.",
         );
         await this.whatsapp.sendText(
@@ -366,9 +412,10 @@ export class StaffController {
         );
         return true;
       }
-      await this.whatsapp.sendText(
+      await this.tellCustomer(
         order.customerPhone,
-        `¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗 Pronto llega a ${order.deliveryAddress}.`,
+        "El local confirmó el pedido; está en preparación y todavía NO ha salido.",
+        `¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗 Te avisamos cuando salga para ${order.deliveryAddress}.`,
       );
       const { ok, failed } = await this.notifyCouriers(order);
       const courierNote =
@@ -381,9 +428,10 @@ export class StaffController {
       await this.whatsapp.sendText(reviewedBy, `✅ Pedido #${order.number} aprobado.${courierNote}`);
     } else {
       const reason = cmd.reason ? ` Motivo: ${cmd.reason}.` : "";
-      await this.whatsapp.sendText(
+      await this.tellCustomer(
         order.customerPhone,
-        `Lo sentimos, tu pedido no pudo confirmarse.${reason} Si crees que es un error, escríbenos.`,
+        `El local RECHAZÓ el pedido de $${order.totalCop.toLocaleString("es-CO")}.${reason} Si el cliente responde algo que no sea hacer un pedido nuevo, avisa al equipo con escalate_to_staff contando qué dijo.`,
+        `Lo sentimos, tu pedido no pudo confirmarse.${reason} Si quieres, te ayudo a cambiarlo o a hacer otro pedido.`,
       );
       await this.whatsapp.sendText(reviewedBy, `❌ Pedido #${order.number} rechazado. Ya se le avisó al cliente.`);
     }

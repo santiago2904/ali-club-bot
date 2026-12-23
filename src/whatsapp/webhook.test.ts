@@ -14,6 +14,11 @@ const imagePayload = {
 };
 
 describe("parseWebhook", () => {
+  it("keeps a message WhatsApp does not deliver (a live location), so the bot can answer", () => {
+    const [msg] = parseWebhook({ entry: [{ changes: [{ value: { messages: [{ from: "573001112233", id: "wamid.u", type: "unsupported" }] } }] }] });
+    expect(msg).toEqual({ from: "573001112233", messageId: "wamid.u", kind: "unsupported" });
+  });
+
   it("parses a text message", () => {
     const [msg] = parseWebhook(textPayload);
     expect(msg).toEqual({ from: "573001112233", messageId: "wamid.1", kind: "text", text: "hola" });

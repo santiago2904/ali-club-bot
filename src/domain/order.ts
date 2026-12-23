@@ -7,6 +7,8 @@ export type OrderStatus =
   | "approved"
   /** Staff said "listo #N": ready to pick up / leaving with the courier. */
   | "ready"
+  /** Staff or the courier said "salio #N": it really left the shop. */
+  | "on_the_way"
   /** Staff or the courier said "entregado #N". */
   | "delivered"
   /** The customer cancelled before the kitchen started. */
@@ -93,7 +95,8 @@ export function statusText(o: Pick<Order, "status" | "zone">): string {
     case "awaiting_payment": return "esperando el comprobante de la transferencia (aún no se prepara)";
     case "pending_review": return "en revisión del local";
     case "approved": return "confirmado y en preparación";
-    case "ready": return isPickup(o) ? "listo para recoger en el local" : "listo, saliendo o en camino con el domiciliario";
+    case "ready": return isPickup(o) ? "listo para recoger en el local" : "listo en cocina, esperando que salga con el domiciliario (todavía NO va en camino)";
+    case "on_the_way": return "ya salió del local, va en camino con el domiciliario";
     case "delivered": return isPickup(o) ? "ya fue entregado en el local" : "ya fue entregado";
     case "cancelled": return "cancelado";
     case "rejected": return "no se pudo confirmar";
@@ -110,8 +113,9 @@ const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   awaiting_payment: ["pending_review", "cancelled"],
   pending_review: ["approved", "rejected", "cancelled"],
   // The courier may report delivery without the kitchen having typed "listo".
-  approved: ["ready", "delivered"],
-  ready: ["delivered"],
+  approved: ["ready", "on_the_way", "delivered"],
+  ready: ["on_the_way", "delivered"],
+  on_the_way: ["delivered"],
   delivered: [],
   cancelled: [],
   rejected: [],

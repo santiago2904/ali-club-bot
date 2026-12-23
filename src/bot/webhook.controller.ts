@@ -75,12 +75,12 @@ export class WebhookController {
             }
           } else if (effectiveCouriers(this.config.courierChatId, this.config.now()).includes(msg.from)) {
             // The courier can only report a delivery; today's courier is never taken for a customer.
-            if (msg.kind === "text" && parseStaffCommand(msg.text)?.action === "delivered") {
+            if (msg.kind === "text" && ["delivered", "onway"].includes(parseStaffCommand(msg.text)?.action ?? "")) {
               await this.staff.handle(msg.text, msg.from);
             } else if (msg.kind === "text") {
               await this.whatsapp?.sendText(
                 msg.from,
-                "Hoy estás como domiciliario de Ali~club. Por aquí solo te llegan los domicilios; al entregar uno escribe: entregado #número. Para lo demás, habla con el local.",
+                "Hoy estás como domiciliario de Ali~club. Por aquí solo te llegan los domicilios; al salir con uno escribe: salio #número, y al entregarlo: entregado #número. Para lo demás, habla con el local.",
               );
             }
             return;
@@ -99,6 +99,7 @@ export class WebhookController {
           else if (msg.kind === "order") await this.orchestrator.handleOrder(msg.from, msg.items, msg.messageId);
           else if (msg.kind === "location") await this.orchestrator.handleLocation(msg.from, msg.lat, msg.lng);
           else if (msg.kind === "image") await this.orchestrator.handleImage(msg.from, msg.mediaId);
+          else if (msg.kind === "unsupported") await this.orchestrator.handleUnsupported(msg.from);
           else if (msg.kind === "audio") await this.orchestrator.handleAudio(msg.from, msg.messageId, msg.profileName);
         } catch (err) {
           this.logger.error(`Failed to process message ${msg.messageId}`, err as Error);

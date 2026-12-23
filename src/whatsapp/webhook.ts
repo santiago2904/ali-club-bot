@@ -4,7 +4,9 @@ export type InboundMessage =
   | { from: string; messageId: string; kind: "order"; items: CatalogOrderItem[] }
   | { from: string; messageId: string; kind: "location"; lat: number; lng: number }
   | { from: string; messageId: string; kind: "button"; payload: string }
-  | { from: string; messageId: string; kind: "audio"; profileName?: string };
+  | { from: string; messageId: string; kind: "audio"; profileName?: string }
+  /** WhatsApp does not hand these to bots; a live location arrives like this. */
+  | { from: string; messageId: string; kind: "unsupported" };
 
 export interface CatalogOrderItem {
   retailerId: string;
@@ -47,6 +49,8 @@ export function parseWebhook(body: unknown): InboundMessage[] {
           result.push({ from: m.from, messageId: m.id, kind: "button", payload: String(m.button.payload) });
         } else if (m.type === "location" && typeof m.location?.latitude === "number") {
           result.push({ from: m.from, messageId: m.id, kind: "location", lat: m.location.latitude, lng: m.location.longitude });
+        } else if (m.type === "unsupported") {
+          result.push({ from: m.from, messageId: m.id, kind: "unsupported" });
         } else if (m.type === "order" && Array.isArray(m.order?.product_items)) {
           const items: CatalogOrderItem[] = m.order.product_items.map((i: any) => ({
             retailerId: String(i.product_retailer_id),
