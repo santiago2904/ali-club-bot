@@ -5,7 +5,7 @@ import { resetBotPause } from "./botPause";
 
 function make(over: { verifyToken?: string; allowedSenders?: "*" | string[] } = {}) {
   const orchestrator = { handleText: vi.fn(async () => []), handleImage: vi.fn(async () => {}) };
-  const staff = { handle: vi.fn(async () => false) };
+  const staff = { handle: vi.fn(async () => false), handleNatural: vi.fn(async (text: string) => /acabaron/.test(text)) };
   const config: BotConfig = {
     staffChatIds: ["staff-1"],
     qrImagePath: "/qr.png",
@@ -137,6 +137,13 @@ describe("POST /webhook routing", () => {
     const { ctrl, staff } = make({ allowedSenders: ["57311"] });
     await ctrl.receive(textBody("staff-1", "m5", "aprobar #3"));
     expect(staff.handle).toHaveBeenCalledWith("aprobar #3", "staff-1");
+  });
+
+  it("lets an admin write in their own words; it never reaches the customer flow", async () => {
+    const { ctrl, staff, orchestrator } = make({ allowedSenders: ["staff-1"] });
+    await ctrl.receive(textBody("staff-1", "m8", "se acabaron las alitas"));
+    expect(staff.handleNatural).toHaveBeenCalledWith("se acabaron las alitas", "staff-1");
+    expect(orchestrator.handleText).not.toHaveBeenCalled();
   });
 
   it("treats a staff number's non-command message as a normal customer chat", async () => {

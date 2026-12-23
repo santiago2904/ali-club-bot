@@ -1,0 +1,106 @@
+import type { LlmClient } from "../agent/llmClient";
+import { statusText, type Order } from "../domain/order";
+import { parseStaffCommand } from "./control";
+
+/** What an admin meant when they wrote in their own words instead of an exact command. */
+export type StaffIntent =
+  | { kind: "commands"; commands: string[] }
+  /** The admin is not giving an order to the bot: they are trying it as a customer. */
+  | { kind: "customer" }
+  /** An admin request no command covers, or one missing a detail; `reply` says what. */
+  | { kind: "unknown"; reply: string };
+
+export const COMMAND_HELP = [
+  "🧾 *Pedidos*",
+  "pedidos — ver los que están abiertos",
+  "aprobar 12 · aprobar 12 45 (con turno de cocina 45)",
+  "rechazar 12 motivo · turno 12 45",
+  "listo 12 · salio 12 · entregado 12",
+  "🛵 *Domicilios*",
+  "domicilio off · domicilio off hasta 10pm · domicilio on",
+  "domiciliario 3001234567 · domiciliario ninguno",
+  "sector pandora 6000 · sector pandora off / on · sectores",
+  "🍗 *Cocina*",
+  "agotado alitas · disponible alitas · agotados",
+  "demorado alitas 40 · a tiempo alitas · demorados",
+  "🤖 *Bot y equipo*",
+  "estado · bot off / on · bot off 3001234567",
+  "admin 3001234567 · admin quitar 3001234567 · admin",
+  "",
+  "También me puedes escribir o mandar un audio normal, por ejemplo: «se acabaron las alitas», «aprueba el de Camila, turno 45» o «hoy no subimos a Belencito».",
+].join("\n");
+
+const SYSTEM = [
+  "Traduces lo que escribe un administrador de un negocio de comidas (Ali~club, Medellín) a los comandos exactos de su bot de WhatsApp.",
+  "El administrador escribe en español coloquial, a veces por nota de voz transcrita (puede traer errores).",
+  "",
+  "COMANDOS (escríbelos EXACTAMENTE con esta forma, en minúscula, sin texto extra):",
+  "- aprobar <pedido>            aprueba/confirma/monta el pedido. Con turno de cocina: aprobar <pedido> <turno>",
+  "- rechazar <pedido> <motivo>  rechaza el pedido; el motivo se le dice al cliente",
+  "- turno <pedido> <turno>      le pone el turno de cocina a un pedido ya aprobado",
+  "- listo <pedido>              ya está preparado (todavía no ha salido)",
+  "- salio <pedido>              ya salió con el domiciliario, va en camino",
+  "- entregado <pedido>          ya se entregó o el cliente lo recogió",
+  "- pedidos                     ver los pedidos abiertos",
+  "- domicilio off | domicilio off hasta <hora, p. ej. 10pm o 9:30pm> | domicilio on",
+  "- domiciliario <celular de 10 dígitos>[, <otro>] | domiciliario ninguno",
+  "- sector <nombre> <precio en pesos, p. ej. 6000>   cambia o crea el precio del domicilio a un sector",
+  "- sector <nombre> off | sector <nombre> on         cierra o abre el domicilio a un sector por hoy (lluvia, no suben motos)",
+  "- sectores",
+  "- agotado <producto> | disponible <producto> | disponible todo | agotados",
+  "- demorado <producto> [minutos] | a tiempo <producto> | a tiempo todo | demorados",
+  "- admin <celular> | admin quitar <celular> | admin",
+  "- bot off | bot on | bot off <celular del cliente> | bot on <celular del cliente>",
+  "- estado                      cómo está todo",
+  "- ayuda                       lista de comandos",
+  "",
+  "REGLAS:",
+  "- <producto> es una o dos palabras del menú en singular o plural (alitas, taco mixto, hamburguesa, papas club, picada).",
+  "  Si nombra varios productos o sectores, devuelve un comando por cada uno.",
+  "- <pedido> es el número del pedido del bot. Si el administrador no da el número pero sí un nombre de cliente o un",
+  "  turno, búscalo en PEDIDOS ABIERTOS; úsalo SOLO si coincide con un único pedido. Nunca adivines un número.",
+  "  Si dice 'el último' o 'todos', resuélvelo con esa lista (un comando por pedido).",
+  "- Si falta un dato necesario (qué pedido, qué producto, qué número) o hay duda entre dos pedidos, usa kind=unknown y",
+  "  en reply di en una frase corta qué falta. No ejecutes nada a medias.",
+  "- Si el mensaje es alguien pidiendo comida, saludando o preguntando como lo haría un CLIENTE (está probando el bot),",
+  "  usa kind=customer.",
+  "- Si es una petición de administrador que ningún comando cubre, usa kind=unknown y dilo en reply.",
+  "- Responde SIEMPRE llamando la herramienta staff_intent, una sola vez.",
+].join("\n");
+
+const TOOL = {
+  name: "staff_intent",
+  description: "Devuelve lo que el administrador quiso decir.",
+  input_schema: {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: ["commands", "customer", "unknown"] },
+      commands: { type: "array", items: { type: "string" }, description: "Comandos exactos, en el orden en que deben correr." },
+      reply: { type: "string", description: "Solo con kind=unknown: qué falta o qué no se puede hacer, en una frase." },
+    },
+    required: ["kind"],
+  },
+};
+
+const openOrdersText = (orders: Order[]): string =>
+  orders.length
+    ? orders
+        .map((o) => `#${o.number}${o.kitchenTurn ? ` (turno ${o.kitchenTurn})` : ""}: ${o.customerName}, $${o.totalCop.toLocaleString("es-CO")}, ${statusText(o)}`)
+        .join("\n")
+    : "(ninguno)";
+
+/** Turns free text into commands the exact parser accepts. Anything it cannot validate is dropped. */
+export async function interpretStaffMessage(llm: LlmClient, text: string, openOrders: Order[]): Promise<StaffIntent> {
+  const res = await llm.complete(
+    `${SYSTEM}\n\nPEDIDOS ABIERTOS:\n${openOrdersText(openOrders)}`,
+    [{ role: "user", content: [{ type: "text", text }] }],
+    [TOOL],
+  );
+  const input = res.toolUses.find((t) => t.name === "staff_intent")?.input ?? {};
+  if (input.kind === "customer") return { kind: "customer" };
+  const commands = (Array.isArray(input.commands) ? input.commands : [])
+    .map((c: unknown) => String(c).trim())
+    .filter((c: string) => parseStaffCommand(c));
+  if (input.kind === "commands" && commands.length) return { kind: "commands", commands: commands.slice(0, 8) };
+  return { kind: "unknown", reply: typeof input.reply === "string" && input.reply.trim() ? input.reply.trim() : "No entendí qué quieres que haga." };
+}

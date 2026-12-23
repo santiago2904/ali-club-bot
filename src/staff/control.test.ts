@@ -498,3 +498,49 @@ describe("kitchen turn and delayed products", () => {
     expect(delayText("taco_mixto", now)).not.toBeNull();
   });
 });
+
+describe("admin writes in their own words", () => {
+  const now = new Date(2026, 11, 22, 18, 0);
+  const intent = (input: object) => ({ complete: async () => ({ text: "", stopReason: "tool_use" as const, toolUses: [{ id: "t", name: "staff_intent", input }] }) });
+  const setup = async (input: object) => {
+    resetSettings();
+    const repo = new MemoryOrderRepository();
+    const orders = new OrderService(repo);
+    const wa = new FakeWhatsAppClient();
+    const ctrl = new StaffController(orders, wa, { staffChatIds: ["573009990000"], qrImagePath: "/qr.png", allowedSenders: "*", now: () => now }, undefined, intent(input));
+    const order = await orders.confirm("57300", draft(), "cash");
+    const toAdmin = () => wa.sent.filter((m) => m.to === "573009990000").map((m) => (m.kind === "text" ? m.text : "")).join("\n");
+    return { repo, ctrl, order, toAdmin };
+  };
+
+  it("runs the commands it understood, and says which", async () => {
+    const { repo, ctrl, order, toAdmin } = await setup({ kind: "commands", commands: ["aprobar 1 45", "agotado taco mixto"] });
+    expect(await ctrl.handleNatural("aprueba el de Ana con turno 45 y se acabó el taco mixto", "573009990000")).toBe(true);
+    expect(await repo.findById(order.id)).toMatchObject({ status: "approved", kitchenTurn: "45" });
+    expect(isSoldOut("taco_mixto", now)).toBe(true);
+    expect(toAdmin()).toContain("Entendí: aprobar 1 45 · agotado taco mixto");
+  });
+
+  it("drops anything that is not a real command", async () => {
+    const { repo, ctrl, order, toAdmin } = await setup({ kind: "commands", commands: ["borrar todos los pedidos"] });
+    expect(await ctrl.handleNatural("borra todo", "573009990000")).toBe(true);
+    expect((await repo.findById(order.id))?.status).toBe("pending_review");
+    expect(toAdmin()).toContain("ayuda");
+  });
+
+  it("asks when something is missing, and leaves a customer-like message alone", async () => {
+    const a = await setup({ kind: "unknown", reply: "¿Cuál pedido quieres aprobar?" });
+    expect(await a.ctrl.handleNatural("apruébalo", "573009990000")).toBe(true);
+    expect(a.toAdmin()).toContain("¿Cuál pedido quieres aprobar?");
+    const b = await setup({ kind: "customer" });
+    expect(await b.ctrl.handleNatural("quiero dos hamburguesas", "573009990000")).toBe(false);
+  });
+
+  it("lists the open orders and the help", async () => {
+    const { ctrl, toAdmin } = await setup({ kind: "customer" });
+    await ctrl.handle("pedidos", "573009990000");
+    expect(toAdmin()).toContain("#1 · Ana");
+    await ctrl.handle("ayuda", "573009990000");
+    expect(toAdmin()).toContain("demorado alitas 40");
+  });
+});

@@ -73,6 +73,9 @@ export class WebhookController {
               await this.staff.handle(msg.text, msg.from);
               return;
             }
+            // In their own words, typed or by voice note. Not an admin request → goes on as a normal chat.
+            const said = msg.kind === "text" ? msg.text : msg.kind === "audio" ? await this.whatsapp?.getTranscript(msg.messageId) : null;
+            if (said && (await this.staff.handleNatural(said, msg.from))) return;
           } else if (effectiveCouriers(this.config.courierChatId, this.config.now()).includes(msg.from)) {
             // The courier can only report a delivery; today's courier is never taken for a customer.
             if (msg.kind === "text" && ["delivered", "onway"].includes(parseStaffCommand(msg.text)?.action ?? "")) {

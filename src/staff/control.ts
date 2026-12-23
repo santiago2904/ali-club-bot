@@ -7,6 +7,9 @@ import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
 import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, removeStaff, setCouriers, setDelayed, setSoldOut, setZoneFee, setZoneOff } from "../config/runtimeSettings";
 import { OrderService } from "../orders/orderService";
 import { SESSION_STORE, type SessionStore } from "../sessions/sessionStore";
+import { LLM_CLIENT, type LlmClient } from "../agent/llmClient";
+import { statusText } from "../domain/order";
+import { COMMAND_HELP, interpretStaffMessage } from "./naturalCommands";
 import { contactLabel, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 
 export type StaffCommand =
@@ -21,6 +24,8 @@ export type StaffCommand =
   | { action: "delay"; op: "late" | "ontime" | "list"; query: string; minutes?: number }
   | { action: "stock"; op: "out" | "back" | "list"; query: string }
   | { action: "zone"; op: "fee" | "off" | "on" | "list"; name: string; feeCop?: number }
+  | { action: "orders" }
+  | { action: "help" }
   | { action: "status" }
   | { action: "bot"; on: boolean; phone?: string };
 
@@ -73,6 +78,8 @@ export function parseStaffCommand(text: string): StaffCommand | null {
   const delivered = DELIVERED_RE.exec(t);
   if (delivered) return { action: "delivered", orderNumber: Number(delivered[1]) };
   if (STATUS_RE.test(t)) return { action: "status" };
+  if (/^(pedidos|pendientes)$/i.test(t)) return { action: "orders" };
+  if (/^(ayuda|comandos)$/i.test(t)) return { action: "help" };
   const turn = TURN_RE.exec(t);
   if (turn) return { action: "turn", orderNumber: Number(turn[1]), turn: turn[2].toUpperCase() };
   const delay = DELAY_RE.exec(t);
@@ -130,7 +137,32 @@ export class StaffController {
     @Inject(WHATSAPP_CLIENT) private whatsapp: WhatsAppClient,
     @Optional() @Inject(BOT_CONFIG) private config?: BotConfig,
     @Optional() @Inject(SESSION_STORE) private store?: SessionStore,
+    @Optional() @Inject(LLM_CLIENT) private llm?: LlmClient,
   ) {}
+
+  /**
+   * An admin wrote in their own words. Returns false when it is not for the bot as admin
+   * (they are trying it as a customer), so the message goes on to the normal chat.
+   */
+  async handleNatural(text: string, reviewedBy: string): Promise<boolean> {
+    if (!this.llm) return false;
+    let intent;
+    try {
+      intent = await interpretStaffMessage(this.llm, text, await this.orders.openOrders());
+    } catch (err) {
+      console.error("Could not interpret the admin's message:", (err as Error).message);
+      return false;
+    }
+    if (intent.kind === "customer") return false;
+    if (intent.kind === "unknown") {
+      await this.whatsapp.sendText(reviewedBy, `🤔 ${intent.reply}\nEscribe *ayuda* para ver lo que puedo hacer.`);
+      return true;
+    }
+    // Say what was understood before doing it: a misread order number must be visible at once.
+    await this.whatsapp.sendText(reviewedBy, `🤖 Entendí: ${intent.commands.join(" · ")}`);
+    for (const command of intent.commands) await this.handle(command, reviewedBy);
+    return true;
+  }
 
   /**
    * Tells the customer and writes it in their chat history: without it the bot does not know
@@ -200,6 +232,20 @@ export class StaffController {
           `⛔ Sectores sin domicilio hoy: ${fixedZones(now).filter((z) => z.off).map((z) => z.name).join(", ") || "ninguno"}`,
         ].join("\n"),
       );
+      return true;
+    }
+
+    if (cmd.action === "help") {
+      await this.whatsapp.sendText(reviewedBy, COMMAND_HELP);
+      return true;
+    }
+
+    if (cmd.action === "orders") {
+      const open = await this.orders.openOrders();
+      const lines = open.map(
+        (o) => `#${o.number}${o.kitchenTurn ? ` (turno ${o.kitchenTurn})` : ""} · ${o.customerName} · $${o.totalCop.toLocaleString("es-CO")} · ${isPickup(o) ? "recoge" : "domicilio"} · ${statusText(o)}`,
+      );
+      await this.whatsapp.sendText(reviewedBy, open.length ? `🧾 Pedidos abiertos (${open.length})\n${lines.join("\n")}` : "🧾 No hay pedidos abiertos.");
       return true;
     }
 

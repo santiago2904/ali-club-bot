@@ -33,4 +33,6 @@ export interface OrderRepository {
   findApprovedSince(since: Date): Promise<Order[]>;
   /** A customer's orders created since `since`, oldest first. */
   findByPhoneSince(phone: string, since: Date): Promise<Order[]>;
+  /** Orders still in progress (not delivered, cancelled or rejected), oldest first. */
+  findOpenSince(since: Date): Promise<Order[]>;
 }

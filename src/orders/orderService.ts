@@ -83,6 +83,11 @@ export class OrderService {
     return this.repo.transition(orderId, "approved", "ready", by);
   }
 
+  /** Tonight's orders that are still in progress. */
+  openOrders(hours = 12): Promise<Order[]> {
+    return this.repo.findOpenSince(new Date(Date.now() - hours * 3_600_000));
+  }
+
   setKitchenTurn(orderId: string, turn: string): Promise<Order> {
     return this.repo.setKitchenTurn(orderId, turn);
   }

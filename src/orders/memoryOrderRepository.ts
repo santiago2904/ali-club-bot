@@ -65,6 +65,12 @@ export class MemoryOrderRepository implements OrderRepository {
       .sort((a, b) => a.number - b.number);
   }
 
+  async findOpenSince(since: Date): Promise<Order[]> {
+    return [...this.orders.values()]
+      .filter((o) => !["delivered", "cancelled", "rejected", "building"].includes(o.status) && o.createdAt >= since)
+      .sort((a, b) => a.number - b.number);
+  }
+
   private mustGet(id: string): Order {
     const order = this.orders.get(id);
     if (!order) throw new Error(`Order ${id} not found`);

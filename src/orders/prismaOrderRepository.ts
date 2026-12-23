@@ -73,6 +73,14 @@ export class PrismaOrderRepository implements OrderRepository {
     return rows.map((r) => toOrder(r as Row));
   }
 
+  async findOpenSince(since: Date): Promise<Order[]> {
+    const rows = await this.prisma.order.findMany({
+      where: { status: { notIn: ["delivered", "cancelled", "rejected", "building"] }, createdAt: { gte: since } },
+      orderBy: { number: "asc" },
+    });
+    return rows.map((r) => toOrder(r as Row));
+  }
+
   async findByPhoneSince(phone: string, since: Date): Promise<Order[]> {
     const rows = await this.prisma.order.findMany({
       where: { customerPhone: phone, createdAt: { gte: since } },
