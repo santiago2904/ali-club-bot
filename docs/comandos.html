@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<!-- Hoja de comandos para el equipo. Imagen: Chrome headless, --window-size=540,<alto> --force-device-scale-factor=2 --screenshot -->
+<html lang="es"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:540px;background:#17120e;color:#f6efe6;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;padding:26px 22px 22px}
+h1{font-size:25px;font-weight:800;letter-spacing:-.4px}
+h1 span{color:#ffb22e}
+.sub{color:#b9aa98;font-size:13.5px;margin-top:5px;line-height:1.4}
+.sec{margin-top:18px;background:#221b15;border:1px solid #33291f;border-radius:14px;padding:14px 14px 6px}
+.sec h2{font-size:12.5px;text-transform:uppercase;letter-spacing:1.2px;color:#ffb22e;margin-bottom:10px}
+.row{display:flex;gap:12px;align-items:flex-start;margin-bottom:9px}
+.cmd{flex:0 0 218px;background:#0f0b08;border:1px solid #3d3125;border-radius:8px;padding:6px 9px;font-family:"SF Mono",Menlo,monospace;font-size:13px;color:#ffe2ad;white-space:nowrap}
+.cmd i{color:#8f8171;font-style:normal}
+.txt{font-size:13.5px;line-height:1.38;color:#e6dccf;padding-top:5px}
+.note{margin-top:16px;font-size:12.8px;line-height:1.5;color:#b9aa98}
+.note b{color:#f6efe6}
+.note li{margin-left:16px;margin-bottom:3px}
+</style></head><body>
+<h1>Comandos del bot <span>Ali~club</span></h1>
+<p class="sub">Se escriben tal cual en el chat de WhatsApp del bot. Solo funcionan desde un número admin. El <b>#</b> es el número del pedido.</p>
+
+<div class="sec"><h2>🧾 Pedidos</h2>
+<div class="row"><div class="cmd">aprobar #12</div><div class="txt">Confirma el pago y monta el pedido. También sirve el botón de la tarjeta.</div></div>
+<div class="row"><div class="cmd">rechazar #12 <i>motivo</i></div><div class="txt">Rechaza el pedido y le avisa al cliente con el motivo.</div></div>
+<div class="row"><div class="cmd">turno 12 45</div><div class="txt">El pedido 12 es el turno 45 de cocina: se lo dice al cliente y al domiciliario.</div></div>
+<div class="row"><div class="cmd">listo #12</div><div class="txt">Le avisa al cliente que ya está listo (todavía no dice que salió).</div></div>
+<div class="row"><div class="cmd">salio #12</div><div class="txt">Le avisa que ya va en camino. También lo puede escribir el domiciliario.</div></div>
+<div class="row"><div class="cmd">entregado #12</div><div class="txt">Cierra el pedido. También lo puede escribir el domiciliario.</div></div>
+</div>
+
+<div class="sec"><h2>🛵 Domicilios</h2>
+<div class="row"><div class="cmd">domicilio off</div><div class="txt">Sin domicilios: el bot solo ofrece recoger en el local.</div></div>
+<div class="row"><div class="cmd">domicilio off hasta 10pm</div><div class="txt">Los apaga y se vuelven a prender solos a esa hora.</div></div>
+<div class="row"><div class="cmd">domicilio on</div><div class="txt">Vuelve a ofrecer domicilios.</div></div>
+<div class="row"><div class="cmd">domiciliario 3001234567</div><div class="txt">Asigna el domiciliario de hoy. Varios: sepáralos con coma.</div></div>
+<div class="row"><div class="cmd">domiciliario ninguno</div><div class="txt">Quita los domiciliarios de hoy.</div></div>
+</div>
+
+<div class="sec"><h2>📍 Sectores</h2>
+<div class="row"><div class="cmd">sector pandora 6000</div><div class="txt">Cambia el precio del domicilio a ese sector. Si no existe, lo crea.</div></div>
+<div class="row"><div class="cmd">sector pandora off</div><div class="txt">Sin domicilio a ese sector por hoy (lluvia). El bot ofrece recoger.</div></div>
+<div class="row"><div class="cmd">sector pandora on</div><div class="txt">Vuelve a tener domicilio.</div></div>
+<div class="row"><div class="cmd">sectores</div><div class="txt">Muestra todos los sectores con su precio.</div></div>
+</div>
+
+<div class="sec"><h2>🚫 Agotados</h2>
+<div class="row"><div class="cmd">agotado taco mixto</div><div class="txt">El bot deja de venderlo por hoy. Con «agotado alitas» marca todas las alitas.</div></div>
+<div class="row"><div class="cmd">disponible taco mixto</div><div class="txt">Lo vuelve a vender. «disponible todo» quita todos los agotados.</div></div>
+<div class="row"><div class="cmd">agotados</div><div class="txt">Muestra lo que está agotado hoy.</div></div>
+</div>
+
+<div class="sec"><h2>🐢 Demorados</h2>
+<div class="row"><div class="cmd">demorado alitas 40</div><div class="txt">El bot avisa que hoy tardan unos 40 min antes de tomar el pedido. Los minutos son opcionales.</div></div>
+<div class="row"><div class="cmd">a tiempo alitas</div><div class="txt">Quita la demora. «a tiempo todo» las quita todas.</div></div>
+<div class="row"><div class="cmd">demorados</div><div class="txt">Muestra lo que está demorado hoy.</div></div>
+</div>
+
+<div class="sec"><h2>🧑‍🍳 Admins de hoy</h2>
+<div class="row"><div class="cmd">admin 3001234567</div><div class="txt">Lo agrega como admin: recibe pedidos y puede usar los comandos.</div></div>
+<div class="row"><div class="cmd">admin quitar 3001234567</div><div class="txt">Lo quita (los admins fijos no se pueden quitar).</div></div>
+<div class="row"><div class="cmd">admin</div><div class="txt">Muestra quiénes son admins hoy.</div></div>
+</div>
+
+<div class="sec"><h2>🤖 Bot</h2>
+<div class="row"><div class="cmd">estado</div><div class="txt">Muestra cómo está todo: bot, domicilios, admins, agotados y demorados.</div></div>
+<div class="row"><div class="cmd">bot off</div><div class="txt">Apaga el bot en TODOS los chats; atiende el equipo.</div></div>
+<div class="row"><div class="cmd">bot off 3001234567</div><div class="txt">Lo apaga solo en el chat de ese cliente.</div></div>
+<div class="row"><div class="cmd">bot on</div><div class="txt">Lo vuelve a prender (con número: solo en ese chat).</div></div>
+</div>
+
+<ul class="note">
+<li>Los <b>domiciliarios, admins, agotados, demorados y sectores cerrados vencen a la medianoche</b>. Los precios de sector sí quedan.</li>
+<li>Al empezar el turno escribe <b>estado</b>: así el bot te puede enviar las tarjetas de pedido con botones.</li>
+<li>Si le escribes a un cliente desde el WhatsApp del negocio, el bot se calla 10 minutos en ese chat.</li>
+</ul>
+</body></html>
