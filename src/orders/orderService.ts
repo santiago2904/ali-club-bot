@@ -93,6 +93,10 @@ export class OrderService {
     return this.repo.switchToCash(orderId);
   }
 
+  setPosLink(orderId: string, posName: string, posSession: unknown): Promise<Order> {
+    return this.repo.setPosLink(orderId, posName, posSession);
+  }
+
   setKitchenTurn(orderId: string, turn: string): Promise<Order> {
     return this.repo.setKitchenTurn(orderId, turn);
   }

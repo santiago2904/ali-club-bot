@@ -12,6 +12,9 @@ import { statusText } from "../domain/order";
 import { COMMAND_HELP, interpretStaffMessage } from "./naturalCommands";
 import { contactLabel, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 
+/** `reviewedBy` when the cashier decided in the point of sale instead of the chat. */
+export const POS_ACTOR = "sistema";
+
 export type StaffCommand =
   | { action: "approve" | "reject"; orderNumber: number; reason?: string }
   | { action: "ready"; orderNumber: number }
@@ -143,6 +146,11 @@ export class StaffController {
     @Optional() @Inject(LLM_CLIENT) private llm?: LlmClient,
   ) {}
 
+  /** Replies to whoever gave the command; the point of sale is not a chat. */
+  private async tell(to: string, text: string): Promise<void> {
+    if (to !== POS_ACTOR) await this.whatsapp.sendText(to, text);
+  }
+
   /**
    * An admin wrote in their own words. Returns false when it is not for the bot as admin
    * (they are trying it as a customer), so the message goes on to the normal chat.
@@ -158,11 +166,11 @@ export class StaffController {
     }
     if (intent.kind === "customer") return false;
     if (intent.kind === "unknown") {
-      await this.whatsapp.sendText(reviewedBy, `🤔 ${intent.reply}\nEscribe *ayuda* para ver lo que puedo hacer.`);
+      await this.tell(reviewedBy, `🤔 ${intent.reply}\nEscribe *ayuda* para ver lo que puedo hacer.`);
       return true;
     }
     // Say what was understood before doing it: a misread order number must be visible at once.
-    await this.whatsapp.sendText(reviewedBy, `🤖 Entendí: ${intent.commands.join(" · ")}`);
+    await this.tell(reviewedBy, `🤖 Entendí: ${intent.commands.join(" · ")}`);
     for (const command of intent.commands) await this.handle(command, reviewedBy);
     return true;
   }
@@ -197,7 +205,7 @@ export class StaffController {
       if (order?.proofImagePath) {
         await this.whatsapp.sendImage(reviewedBy, order.proofImagePath, `Comprobante #${order.number}. ${order.proofCheck ?? ""}`.trim());
       } else {
-        await this.whatsapp.sendText(reviewedBy, `El pedido #${num} no tiene comprobante (pago en efectivo o aún no lo envían).`);
+        await this.tell(reviewedBy, `El pedido #${num} no tiene comprobante (pago en efectivo o aún no lo envían).`);
       }
     }
   }
@@ -210,8 +218,7 @@ export class StaffController {
       if (cmd.phone) setChatBot(cmd.phone, cmd.on, this.config?.now() ?? new Date());
       else setBotEnabled(cmd.on);
       const who = cmd.phone ? `en el chat de +${cmd.phone}` : "en TODOS los chats";
-      await this.whatsapp.sendText(
-        reviewedBy,
+      await this.tell(reviewedBy,
         cmd.on
           ? `🤖 Bot ACTIVADO ${who}.`
           : `🔇 Bot APAGADO ${who}. Los clientes quedan a cargo del equipo. Para reactivar: bot on${cmd.phone ? ` ${cmd.phone}` : ""}`,
@@ -223,8 +230,7 @@ export class StaffController {
       const now = this.config?.now() ?? new Date();
       const resume = deliveryResumeText(now);
       const couriers = effectiveCouriers(this.config?.courierChatId, now);
-      await this.whatsapp.sendText(
-        reviewedBy,
+      await this.tell(reviewedBy,
         [
           `🤖 Bot: ${isBotEnabled() ? "ACTIVO" : "APAGADO (bot on para activar)"}`,
           `🛵 Domicilios: ${isDeliveryEnabled(now) ? "ACTIVOS" : resume ? `APAGADOS hasta las ${resume}` : "APAGADOS (domicilio on para activar)"}`,
@@ -242,12 +248,11 @@ export class StaffController {
     if (cmd.action === "wait") {
       const now = this.config?.now() ?? new Date();
       if (cmd.minutes !== null && (cmd.minutes < 5 || cmd.minutes > 180)) {
-        await this.whatsapp.sendText(reviewedBy, "⚠️ El tiempo debe estar entre 5 y 180 minutos. Ejemplo: tiempo 30");
+        await this.tell(reviewedBy, "⚠️ El tiempo debe estar entre 5 y 180 minutos. Ejemplo: tiempo 30");
         return true;
       }
       setWaitMinutes(cmd.minutes, now);
-      await this.whatsapp.sendText(
-        reviewedBy,
+      await this.tell(reviewedBy,
         cmd.minutes
           ? `⏱️ Listo: el bot dirá que los pedidos se están demorando unos ${cmd.minutes} minutos (hasta la medianoche). Cámbialo cuando cambie la cocina: tiempo 45 · Para quitarlo: tiempo off`
           : "⏱️ Listo: el bot ya no da tiempo estimado; cuando pregunten cuánto falta te avisa a ti.",
@@ -256,7 +261,7 @@ export class StaffController {
     }
 
     if (cmd.action === "help") {
-      await this.whatsapp.sendText(reviewedBy, COMMAND_HELP);
+      await this.tell(reviewedBy, COMMAND_HELP);
       return true;
     }
 
@@ -265,14 +270,14 @@ export class StaffController {
       const lines = open.map(
         (o) => `#${o.number}${o.kitchenTurn ? ` (turno ${o.kitchenTurn})` : ""} · ${o.customerName} · $${o.totalCop.toLocaleString("es-CO")} · ${isPickup(o) ? "recoge" : "domicilio"} · ${statusText(o)}`,
       );
-      await this.whatsapp.sendText(reviewedBy, open.length ? `🧾 Pedidos abiertos (${open.length})\n${lines.join("\n")}` : "🧾 No hay pedidos abiertos.");
+      await this.tell(reviewedBy, open.length ? `🧾 Pedidos abiertos (${open.length})\n${lines.join("\n")}` : "🧾 No hay pedidos abiertos.");
       return true;
     }
 
     if (cmd.action === "turn") {
       const order = await this.orders.getByNumber(cmd.orderNumber);
       if (!order || ["cancelled", "rejected", "delivered"].includes(order.status)) {
-        await this.whatsapp.sendText(reviewedBy, `No encontré un pedido abierto con el número #${cmd.orderNumber}. Ejemplo: turno 12 45 (pedido 12 del bot, turno 45 de cocina)`);
+        await this.tell(reviewedBy, `No encontré un pedido abierto con el número #${cmd.orderNumber}. Ejemplo: turno 12 45 (pedido 12 del bot, turno 45 de cocina)`);
         return true;
       }
       const updated = await this.orders.setKitchenTurn(order.id, cmd.turn);
@@ -285,8 +290,7 @@ export class StaffController {
       );
       // The courier already got the order with the bot's number; send it again with the one the kitchen calls out.
       const again = !isPickup(order) && ["approved", "ready", "on_the_way"].includes(order.status) ? await this.notifyCouriers(updated) : { ok: [] };
-      await this.whatsapp.sendText(
-        reviewedBy,
+      await this.tell(reviewedBy,
         `🔢 Pedido #${order.number} = turno ${cmd.turn} en cocina. Ya se lo dije al cliente${again.ok.length ? " y al domiciliario" : ""}.`,
       );
       return true;
@@ -296,23 +300,22 @@ export class StaffController {
       const now = this.config?.now() ?? new Date();
       const lateNow = () => getMenu().filter((p) => delayText(p.id, now)).map((p) => `• ${p.name} (${delayText(p.id, now)})`).join("\n") || "nada";
       if (cmd.op === "list") {
-        await this.whatsapp.sendText(reviewedBy, `🐢 Demorado hoy:\n${lateNow()}\n\nMarcar: demorado alitas 40\nQuitar: a tiempo alitas`);
+        await this.tell(reviewedBy, `🐢 Demorado hoy:\n${lateNow()}\n\nMarcar: demorado alitas 40\nQuitar: a tiempo alitas`);
         return true;
       }
       if (cmd.op === "ontime" && /^todo$/i.test(cmd.query)) {
         setDelayed(getMenu().map((p) => p.id), null, now);
-        await this.whatsapp.sendText(reviewedBy, "✅ Listo: ya no hay nada marcado como demorado.");
+        await this.tell(reviewedBy, "✅ Listo: ya no hay nada marcado como demorado.");
         return true;
       }
       const found = searchProducts(cmd.query);
       if (!found.length) {
-        await this.whatsapp.sendText(reviewedBy, `⚠️ No encontré "${cmd.query}" en el menú. No cambié nada. Ejemplos: demorado alitas 40 · demorado hamburguesa`);
+        await this.tell(reviewedBy, `⚠️ No encontré "${cmd.query}" en el menú. No cambié nada. Ejemplos: demorado alitas 40 · demorado hamburguesa`);
         return true;
       }
       setDelayed(found.map((p) => p.id), cmd.op === "late" ? cmd.minutes ?? 0 : null, now);
       const names = found.map((p) => `• ${p.name}`).join("\n");
-      await this.whatsapp.sendText(
-        reviewedBy,
+      await this.tell(reviewedBy,
         cmd.op === "late"
           ? `🐢 Marcado como DEMORADO por hoy${cmd.minutes ? ` (unos ${cmd.minutes} min)` : ""}:\n${names}\n\nEl bot le avisa al cliente antes de tomarlo. Para quitarlo: a tiempo ${cmd.query}`
           : `✅ Otra vez a tiempo:\n${names}`,
@@ -324,23 +327,22 @@ export class StaffController {
       const now = this.config?.now() ?? new Date();
       const outNow = () => getMenu().filter((p) => isSoldOut(p.id, now)).map((p) => `• ${p.name}`).join("\n") || "nada";
       if (cmd.op === "list") {
-        await this.whatsapp.sendText(reviewedBy, `🚫 Agotado hoy:\n${outNow()}\n\nMarcar: agotado <producto>\nVolver a vender: disponible <producto>`);
+        await this.tell(reviewedBy, `🚫 Agotado hoy:\n${outNow()}\n\nMarcar: agotado <producto>\nVolver a vender: disponible <producto>`);
         return true;
       }
       if (cmd.op === "back" && /^todo$/i.test(cmd.query)) {
         setSoldOut(getMenu().map((p) => p.id), false, now);
-        await this.whatsapp.sendText(reviewedBy, "✅ Listo: ya no hay nada marcado como agotado.");
+        await this.tell(reviewedBy, "✅ Listo: ya no hay nada marcado como agotado.");
         return true;
       }
       const found = searchProducts(cmd.query);
       if (!found.length) {
-        await this.whatsapp.sendText(reviewedBy, `⚠️ No encontré "${cmd.query}" en el menú. No cambié nada. Ejemplos: agotado alitas · agotado taco mixto · agotado papas club`);
+        await this.tell(reviewedBy, `⚠️ No encontré "${cmd.query}" en el menú. No cambié nada. Ejemplos: agotado alitas · agotado taco mixto · agotado papas club`);
         return true;
       }
       setSoldOut(found.map((p) => p.id), cmd.op === "out", now);
       const names = found.map((p) => `• ${p.name}`).join("\n");
-      await this.whatsapp.sendText(
-        reviewedBy,
+      await this.tell(reviewedBy,
         cmd.op === "out"
           ? `🚫 Marcado como AGOTADO por hoy (mañana vuelve solo):\n${names}\n\nEl bot ya no lo vende. Para volver a venderlo: disponible ${cmd.query}`
           : `✅ Otra vez disponible:\n${names}\n\nSigue agotado:\n${outNow()}`,
@@ -353,7 +355,7 @@ export class StaffController {
       const money = (n: number) => `$${n.toLocaleString("es-CO")}`;
       if (cmd.op === "list") {
         const lines = fixedZones(now).map((z) => `• ${z.name}: ${z.off ? "SIN DOMICILIO hoy" : money(z.feeCop)}`);
-        await this.whatsapp.sendText(reviewedBy, `🛵 Sectores con precio fijo\n${lines.join("\n")}\n\nCambiar precio: sector <nombre> <precio>\nCerrar por hoy: sector <nombre> off\nAbrir: sector <nombre> on`);
+        await this.tell(reviewedBy, `🛵 Sectores con precio fijo\n${lines.join("\n")}\n\nCambiar precio: sector <nombre> <precio>\nCerrar por hoy: sector <nombre> off\nAbrir: sector <nombre> on`);
         return true;
       }
       const zone = findZone(cmd.name, now);
@@ -361,13 +363,12 @@ export class StaffController {
         const fee = cmd.feeCop ?? 0;
         // A typo like 70000 or 700 would be charged to customers as is.
         if (fee < 1000 || fee > 30000) {
-          await this.whatsapp.sendText(reviewedBy, `⚠️ ${money(fee)} no parece un precio de domicilio (entre $1.000 y $30.000). No cambié nada. Ejemplo: sector Pandora 6000`);
+          await this.tell(reviewedBy, `⚠️ ${money(fee)} no parece un precio de domicilio (entre $1.000 y $30.000). No cambié nada. Ejemplo: sector Pandora 6000`);
           return true;
         }
         const name = zone?.name ?? cmd.name.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
         setZoneFee(name, fee);
-        await this.whatsapp.sendText(
-          reviewedBy,
+        await this.tell(reviewedBy,
           zone
             ? `🛵 Listo: el domicilio a ${name} pasa de ${money(zone.feeCop)} a ${money(fee)}. Queda así hasta que lo cambies.`
             : `🛵 Sector NUEVO: ${name}, domicilio ${money(fee)}. Si era uno que ya existía con otro nombre, escribe "sectores" para ver la lista.`,
@@ -375,12 +376,11 @@ export class StaffController {
         return true;
       }
       if (!zone) {
-        await this.whatsapp.sendText(reviewedBy, `⚠️ No encontré el sector "${cmd.name}". Escribe "sectores" para ver la lista, o créalo con su precio: sector ${cmd.name} 8000`);
+        await this.tell(reviewedBy, `⚠️ No encontré el sector "${cmd.name}". Escribe "sectores" para ver la lista, o créalo con su precio: sector ${cmd.name} 8000`);
         return true;
       }
       setZoneOff(zone.name, cmd.op === "off", now);
-      await this.whatsapp.sendText(
-        reviewedBy,
+      await this.tell(reviewedBy,
         cmd.op === "off"
           ? `⛔ Hoy no hay domicilio a ${zone.name} (hasta la medianoche). A esos clientes el bot les ofrece recoger en el local. Para abrirlo: sector ${zone.name} on`
           : `✅ ${zone.name} vuelve a tener domicilio (${money(zone.feeCop)}).`,
@@ -394,27 +394,25 @@ export class StaffController {
       const fmt = (l: string[]) => l.map((p) => `+${p}`).join(", ");
       const listing = () => `Fijos: ${fmt(fixed) || "ninguno"}\nDe hoy: ${fmt(extraStaff(now)) || "ninguno"}`;
       if (cmd.op === "list") {
-        await this.whatsapp.sendText(reviewedBy, `🧑‍🍳 Admins\n${listing()}\n\nAgregar: admin <número>\nQuitar: admin quitar <número>`);
+        await this.tell(reviewedBy, `🧑‍🍳 Admins\n${listing()}\n\nAgregar: admin <número>\nQuitar: admin quitar <número>`);
         return true;
       }
       // An admin sees customer data and can approve orders: a mistyped number must not get in.
       const bad = cmd.phones.find((p) => !/^573\d{9}$/.test(p));
       if (bad) {
-        await this.whatsapp.sendText(reviewedBy, `⚠️ +${bad} no parece un celular colombiano (10 dígitos que empiezan por 3). No cambié los admins. Ejemplo: admin 3001234567`);
+        await this.tell(reviewedBy, `⚠️ +${bad} no parece un celular colombiano (10 dígitos que empiezan por 3). No cambié los admins. Ejemplo: admin 3001234567`);
         return true;
       }
       if (cmd.op === "remove") {
         const locked = cmd.phones.filter((p) => fixed.includes(p));
         removeStaff(cmd.phones, now);
-        await this.whatsapp.sendText(
-          reviewedBy,
+        await this.tell(reviewedBy,
           `${locked.length ? `⚠️ ${fmt(locked)} es admin fijo y no se quita desde el chat.\n` : ""}🧑‍🍳 Admins ahora\n${listing()}`,
         );
         return true;
       }
       addStaff(cmd.phones.filter((p) => !fixed.includes(p)), now);
-      await this.whatsapp.sendText(
-        reviewedBy,
+      await this.tell(reviewedBy,
         `🧑‍🍳 Listo: ${fmt(cmd.phones)} es admin hasta la medianoche. Le llegan los pedidos y puede aprobar, rechazar y usar los comandos. Revisa que el número esté bien.\n${listing()}\nPara quitarlo: admin quitar <número>`,
       );
       return true;
@@ -424,16 +422,14 @@ export class StaffController {
       // The courier gets the customer's name, phone and address: a mistyped number would leak them.
       const bad = (cmd.phones ?? []).find((p) => !/^573\d{9}$/.test(p));
       if (bad) {
-        await this.whatsapp.sendText(
-          reviewedBy,
+        await this.tell(reviewedBy,
           `⚠️ +${bad} no parece un celular colombiano (10 dígitos que empiezan por 3). No cambié los domiciliarios. Ejemplo: domiciliario 3001234567, 3019876543`,
         );
         return true;
       }
       setCouriers(cmd.phones, this.config?.now() ?? new Date());
       const list = (cmd.phones ?? []).map((p) => `+${p}`).join(", ");
-      await this.whatsapp.sendText(
-        reviewedBy,
+      await this.tell(reviewedBy,
         cmd.phones?.length
           ? `👤 Domiciliario${cmd.phones.length > 1 ? "s" : ""} de hoy: ${list} (hasta la medianoche). Revisa que ${cmd.phones.length > 1 ? "los números estén" : "el número esté"} bien: ${cmd.phones.length > 1 ? "a todos les" : "le"} llegarán los pedidos a domicilio que se aprueben, con los datos del cliente.`
           : "👤 Sin domiciliario asignado: los pedidos aprobados no le avisan a nadie. Para asignar: domiciliario <número>",
@@ -452,8 +448,7 @@ export class StaffController {
       }
       setDeliveryEnabled(cmd.on, resumeAt, now);
       const resume = deliveryResumeText(now);
-      await this.whatsapp.sendText(
-        reviewedBy,
+      await this.tell(reviewedBy,
         cmd.on
           ? "🛵 Domicilios ACTIVADOS. El bot vuelve a ofrecer domicilio."
           : resume
@@ -466,12 +461,12 @@ export class StaffController {
     if (cmd.action === "delivered") {
       const order = await this.orders.getByNumber(cmd.orderNumber);
       if (!order) {
-        await this.whatsapp.sendText(reviewedBy, `No encontré el pedido #${cmd.orderNumber}.`);
+        await this.tell(reviewedBy, `No encontré el pedido #${cmd.orderNumber}.`);
       } else if (!(await this.orders.markDelivered(order.id, reviewedBy))) {
-        await this.whatsapp.sendText(reviewedBy, `El pedido #${order.number} no se puede marcar entregado (estado: ${order.status}).`);
+        await this.tell(reviewedBy, `El pedido #${order.number} no se puede marcar entregado (estado: ${order.status}).`);
       } else {
         await this.whatsapp.sendText(order.customerPhone, "¡Tu pedido fue entregado! 🙌 Gracias por pedir en Ali~club. ¡Buen provecho!");
-        await this.whatsapp.sendText(reviewedBy, `📦 Pedido #${order.number} marcado como entregado.`);
+        await this.tell(reviewedBy, `📦 Pedido #${order.number} marcado como entregado.`);
       }
       return true;
     }
@@ -479,14 +474,14 @@ export class StaffController {
     if (cmd.action === "onway") {
       const order = await this.orders.getByNumber(cmd.orderNumber);
       if (!order) {
-        await this.whatsapp.sendText(reviewedBy, `No encontré el pedido #${cmd.orderNumber}.`);
+        await this.tell(reviewedBy, `No encontré el pedido #${cmd.orderNumber}.`);
       } else if (isPickup(order)) {
-        await this.whatsapp.sendText(reviewedBy, `El pedido #${order.number} es para recoger en el local. Usa: listo #${order.number}`);
+        await this.tell(reviewedBy, `El pedido #${order.number} es para recoger en el local. Usa: listo #${order.number}`);
       } else if (!(await this.orders.markOnTheWay(order.id, reviewedBy))) {
-        await this.whatsapp.sendText(reviewedBy, `El pedido #${order.number} no se puede marcar en camino (estado: ${order.status}). Debe estar aprobado.`);
+        await this.tell(reviewedBy, `El pedido #${order.number} no se puede marcar en camino (estado: ${order.status}). Debe estar aprobado.`);
       } else {
         await this.tellCustomer(order.customerPhone, "El pedido ya salió del local con el domiciliario.", "¡Tu pedido ya salió y va en camino! 🛵");
-        await this.whatsapp.sendText(reviewedBy, `🛵 Le avisé al cliente que el pedido #${order.number} va en camino. Al entregarlo: entregado #${order.number}`);
+        await this.tell(reviewedBy, `🛵 Le avisé al cliente que el pedido #${order.number} va en camino. Al entregarlo: entregado #${order.number}`);
       }
       return true;
     }
@@ -494,9 +489,9 @@ export class StaffController {
     if (cmd.action === "ready") {
       const order = await this.orders.getByNumber(cmd.orderNumber);
       if (!order) {
-        await this.whatsapp.sendText(reviewedBy, `No encontré el pedido #${cmd.orderNumber}.`);
+        await this.tell(reviewedBy, `No encontré el pedido #${cmd.orderNumber}.`);
       } else if (!(await this.orders.markReady(order.id, reviewedBy))) {
-        await this.whatsapp.sendText(reviewedBy, `El pedido #${order.number} no se puede marcar listo (estado: ${order.status}). Debe estar aprobado.`);
+        await this.tell(reviewedBy, `El pedido #${order.number} no se puede marcar listo (estado: ${order.status}). Debe estar aprobado.`);
       } else {
         await this.tellCustomer(
           order.customerPhone,
@@ -505,8 +500,7 @@ export class StaffController {
             ? "¡Tu pedido está listo! 🍗 Ya puedes pasar por él al local."
             : "¡Tu pedido ya está listo! 🍗 Te avisamos apenas salga con el domiciliario.",
         );
-        await this.whatsapp.sendText(
-          reviewedBy,
+        await this.tell(reviewedBy,
           isPickup(order)
             ? `📣 Le avisé al cliente que el pedido #${order.number} está listo.`
             : `📣 Le avisé al cliente que el pedido #${order.number} está listo (aún sin salir). Cuando salga escribe: salio #${order.number}`,
@@ -517,7 +511,7 @@ export class StaffController {
 
     const found = await this.orders.getByNumber(cmd.orderNumber);
     if (!found) {
-      await this.whatsapp.sendText(reviewedBy, `No encontré el pedido #${cmd.orderNumber}.`);
+      await this.tell(reviewedBy, `No encontré el pedido #${cmd.orderNumber}.`);
       return true;
     }
 
@@ -526,7 +520,7 @@ export class StaffController {
       order = await this.orders.review(found.id, cmd.action === "approve" ? "approved" : "rejected", reviewedBy);
     } catch {
       // e.g. already reviewed, or still waiting for the payment proof.
-      await this.whatsapp.sendText(reviewedBy, `El pedido #${found.number} no se puede ${cmd.action === "approve" ? "aprobar" : "rechazar"} (estado: ${found.status}).`);
+      await this.tell(reviewedBy, `El pedido #${found.number} no se puede ${cmd.action === "approve" ? "aprobar" : "rechazar"} (estado: ${found.status}).`);
       return true;
     }
 
@@ -542,8 +536,7 @@ export class StaffController {
           `El local confirmó el pedido; está en preparación.${turn ? ` Turno de cocina ${turn} (sí se le dice al cliente).` : ""}`,
           `¡Buenas noticias! Tu pedido fue confirmado y ya está en preparación. 🍗${turnText} Es para recoger en el local: te avisamos cuando esté listo.`,
         );
-        await this.whatsapp.sendText(
-          reviewedBy,
+        await this.tell(reviewedBy,
           `✅ Pedido #${order.number} aprobado. RECOGE EN EL LOCAL. Cuando esté, escribe: listo #${order.number} y al entregarlo: entregado #${order.number}`,
         );
         return true;
@@ -561,7 +554,7 @@ export class StaffController {
             (failed.length
               ? ` ⚠️ NO se pudo avisar al domiciliario (${failed.map((c) => `+${c}`).join(", ")}). Avísale tú y revisa el número con: estado`
               : "");
-      await this.whatsapp.sendText(reviewedBy, `✅ Pedido #${order.number} aprobado.${courierNote}`);
+      await this.tell(reviewedBy, `✅ Pedido #${order.number} aprobado.${courierNote}`);
     } else {
       const reason = cmd.reason ? ` Motivo: ${cmd.reason}.` : "";
       await this.tellCustomer(
@@ -569,7 +562,7 @@ export class StaffController {
         `El local RECHAZÓ el pedido de $${order.totalCop.toLocaleString("es-CO")}.${reason} Si el cliente responde algo que no sea hacer un pedido nuevo, avisa al equipo con escalate_to_staff contando qué dijo.`,
         `Lo sentimos, tu pedido no pudo confirmarse.${reason} Si quieres, te ayudo a cambiarlo o a hacer otro pedido.`,
       );
-      await this.whatsapp.sendText(reviewedBy, `❌ Pedido #${order.number} rechazado. Ya se le avisó al cliente.`);
+      await this.tell(reviewedBy, `❌ Pedido #${order.number} rechazado. Ya se le avisó al cliente.`);
     }
     return true;
   }

@@ -37,6 +37,12 @@ export class MemoryOrderRepository implements OrderRepository {
     return updated;
   }
 
+  async setPosLink(id: string, posName: string, posSession: unknown): Promise<Order> {
+    const updated: Order = { ...this.orders.get(id)!, posName, posSession };
+    this.orders.set(id, updated);
+    return updated;
+  }
+
   async setKitchenTurn(id: string, turn: string): Promise<Order> {
     const updated: Order = { ...this.orders.get(id)!, kitchenTurn: turn };
     this.orders.set(id, updated);

@@ -15,6 +15,12 @@ const schema = z.object({
   COURIER_CHAT_ID: z.string().trim().min(1).optional(),
   PROOF_DIR: z.string().min(1),
   QR_IMAGE_PATH: z.string().min(1),
+  // Point of sale (Firestore). The bot sends orders there only when all four are set.
+  POS_API_KEY: z.string().trim().min(1).optional(),
+  POS_PROJECT_ID: z.string().trim().min(1).optional(),
+  POS_COMPANY: z.string().trim().min(1).optional(),
+  // Sede id. Use a "Pruebas_" sede until going live.
+  POS_SEDE: z.string().trim().min(1).optional(),
   // Bank key customers can type when the QR does not open. Optional.
   PAYMENT_KEY: z.string().trim().min(1).optional(),
   PORT: z.coerce.number().int().positive(),

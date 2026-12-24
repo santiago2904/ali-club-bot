@@ -53,7 +53,7 @@ describe("PosClient", () => {
     const { http } = fakeHttp([
       json(200, {
         documents: [
-          fs("p/A", { nombre: "Taco", precio: 14000, activo: true }),
+          fs("p/A", { nombre: "Taco", precio: 14000, activo: true, categoria: "Tacos", opcionesExcluidas: ["Lugar"] }),
           fs("p/B", { nombre: "Alitas", precio: 10000, activo: true }),
           fs("p/C", { nombre: "Solo Belén", precio: 5000, activo: true, enabledSedes: ["Belen"] }),
         ],
@@ -61,9 +61,13 @@ describe("PosClient", () => {
       }),
       json(200, { documents: [fs("p/D", { nombre: "Perro", precio: 9000, enabledSedes: { "20_de_Julio": true } })] }),
       json(200, { documents: [fs("s/A", { precio: 15000 }), fs("s/B", { activo: false })] }),
+      json(200, { documents: [fs("c/1", { nombre: "Tacos", opciones: ["Salsas", "Lugar"] })] }),
+      json(200, { documents: [fs("o/Salsas", { valores: ["BBQ", { nombre: "Queso", precio: 3000 }] })] }),
     ]);
-    const { products } = await new PosClient(cfg, http, () => now).menu(session());
+    const { products, groups } = await new PosClient(cfg, http, () => now).menu(session());
     expect(products.map((p) => [p.id, p.precio])).toEqual([["A", 15000], ["D", 9000]]);
+    expect(products[0].grupos).toEqual(["Salsas"]);
+    expect(groups).toEqual([{ id: "Salsas", valores: [{ nombre: "BBQ", precio: 0 }, { nombre: "Queso", precio: 3000 }] }]);
   });
 
   it("sends the order as the guide asks", async () => {

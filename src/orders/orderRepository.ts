@@ -24,6 +24,7 @@ export interface OrderRepository {
   /** Atomically stores the proof AND moves the order to pending_review. */
   attachProof(id: string, proofImagePath: string, proofCheck: string | null): Promise<Order>;
   setKitchenTurn(id: string, turn: string): Promise<Order>;
+  setPosLink(id: string, posName: string, posSession: unknown): Promise<Order>;
   /** Unpaid transfer order → cash, straight to review. Null if it was not waiting for payment. */
   switchToCash(id: string): Promise<Order | null>;
   /**

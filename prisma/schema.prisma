@@ -28,6 +28,8 @@ model Order {
   reviewedBy      String?
   reviewedAt      DateTime?
   kitchenTurn     String?
+  posName         String?
+  posSession      Json?
 }
 
 model Conversation {

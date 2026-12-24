@@ -9,6 +9,8 @@ import { PrismaSessionStore } from "./sessions/prismaSessionStore";
 import { CLOSED_HOURS_CONTACTS, PrismaClosedHoursContacts } from "./sessions/closedHoursContacts";
 import { ReopenNotifier } from "./bot/reopenNotifier";
 import { PendingReminder } from "./bot/pendingReminder";
+import { PosClient } from "./pos/posClient";
+import { POS_CLIENT, PosSync } from "./pos/posSync";
 import { RuntimeSettingsLoader } from "./config/runtimeSettingsLoader";
 import { PROOF_STORAGE } from "./storage/proofStorage";
 import { LocalProofStorage } from "./storage/localProofStorage";
@@ -51,6 +53,18 @@ const botConfig: BotConfig = {
     { provide: CLOSED_HOURS_CONTACTS, useFactory: (prisma: PrismaClient) => new PrismaClosedHoursContacts(prisma), inject: [PrismaClient] },
     ReopenNotifier,
     PendingReminder,
+    {
+      provide: POS_CLIENT,
+      useFactory: () =>
+        env.POS_API_KEY && env.POS_PROJECT_ID && env.POS_COMPANY && env.POS_SEDE
+          ? new PosClient({ apiKey: env.POS_API_KEY, projectId: env.POS_PROJECT_ID, company: env.POS_COMPANY, sede: env.POS_SEDE })
+          : null,
+    },
+    {
+      provide: PosSync,
+      useFactory: (orders: OrderService, staff: StaffController, pos: PosClient | null) => new PosSync(orders, staff, pos),
+      inject: [OrderService, StaffController, POS_CLIENT],
+    },
     { provide: RuntimeSettingsLoader, useFactory: (prisma: PrismaClient) => new RuntimeSettingsLoader(prisma), inject: [PrismaClient] },
     { provide: PROOF_STORAGE, useFactory: () => new LocalProofStorage(env.PROOF_DIR) },
     { provide: WHATSAPP_CLIENT, useFactory: () => new KapsoWhatsAppClient(env.KAPSO_API_KEY, env.WHATSAPP_PHONE_NUMBER_ID) },

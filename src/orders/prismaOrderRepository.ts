@@ -7,7 +7,7 @@ type Row = {
   id: string; number: number; customerPhone: string; customerName: string; items: unknown;
   deliveryAddress: string; zone: string; deliveryLat: number | null; deliveryLng: number | null; deliveryFeeCop: number; subtotalCop: number;
   totalCop: number; paymentMethod: string; proofImagePath: string | null; proofCheck: string | null; status: string;
-  createdAt: Date; reviewedBy: string | null; reviewedAt: Date | null; kitchenTurn?: string | null;
+  createdAt: Date; reviewedBy: string | null; reviewedAt: Date | null; kitchenTurn?: string | null; posName?: string | null; posSession?: unknown;
 };
 
 function toOrder(row: Row): Order {
@@ -32,6 +32,8 @@ function toOrder(row: Row): Order {
     reviewedBy: row.reviewedBy,
     reviewedAt: row.reviewedAt,
     kitchenTurn: row.kitchenTurn ?? null,
+    posName: row.posName ?? null,
+    posSession: row.posSession ?? null,
   };
 }
 
@@ -60,6 +62,10 @@ export class PrismaOrderRepository implements OrderRepository {
     const { count } = await this.prisma.order.updateMany({ where: { id, status: "awaiting_payment" }, data: { paymentMethod: "cash", status: "pending_review" } });
     if (!count) return null;
     return toOrder((await this.prisma.order.findUniqueOrThrow({ where: { id } })) as Row);
+  }
+
+  async setPosLink(id: string, posName: string, posSession: unknown): Promise<Order> {
+    return toOrder((await this.prisma.order.update({ where: { id }, data: { posName, posSession: posSession as object } })) as Row);
   }
 
   async setKitchenTurn(id: string, turn: string): Promise<Order> {

@@ -29,6 +29,19 @@ export interface PosProduct {
   activo: boolean;
   opciones: string[];
   opcionesExcluidas: string[];
+  /** Option groups that apply: the category's plus the product's own, minus the excluded ones. */
+  grupos: string[];
+}
+
+/** An option group of the menu ("Salsas Alitas") with the exact names of its values. */
+export interface PosOptionGroup {
+  id: string;
+  valores: { nombre: string; precio: number }[];
+}
+
+export interface PosMenu {
+  products: PosProduct[];
+  groups: PosOptionGroup[];
 }
 
 export interface PosOrderItem {
@@ -128,9 +141,18 @@ export class PosClient {
   }
 
   /** What this sede sells right now: general products with the sede's overrides on top, inactive ones removed. */
-  async menu(session: PosSession): Promise<{ products: PosProduct[]; session: PosSession }> {
+  async menu(session: PosSession): Promise<PosMenu & { session: PosSession }> {
     const general = await this.listAll(session, `empresas/${this.cfg.company}/products`);
     const local = await this.listAll(general.session, `empresas/${this.cfg.company}/sedes/${this.cfg.sede}/products`);
+    const cats = await this.listAll(local.session, `empresas/${this.cfg.company}/categorias`);
+    const opts = await this.listAll(cats.session, `empresas/${this.cfg.company}/opcionesProducto`);
+    const byCategory = new Map<string, string[]>(cats.docs.map((c) => [String(c.nombre), (c.opciones ?? []) as string[]]));
+    const groups: PosOptionGroup[] = opts.docs.map((g) => ({
+      id: g.id,
+      valores: ((g.valores ?? []) as unknown[]).map((v) =>
+        typeof v === "string" ? { nombre: v, precio: 0 } : { nombre: String((v as any).nombre), precio: Number((v as any).precio ?? 0) },
+      ),
+    }));
     const overrides = new Map(local.docs.map((d) => [d.id, d]));
     const soldHere = (e: unknown): boolean =>
       e == null || (Array.isArray(e) ? e.includes(this.cfg.sede) : Boolean((e as Record<string, unknown>)[this.cfg.sede]));
@@ -145,8 +167,11 @@ export class PosClient {
         activo: true,
         opciones: d.opciones ?? [],
         opcionesExcluidas: d.opcionesExcluidas ?? [],
+        grupos: [...new Set([...(byCategory.get(d.categoria) ?? []), ...((d.opciones ?? []) as string[])])].filter(
+          (g) => !((d.opcionesExcluidas ?? []) as string[]).includes(g),
+        ),
       }));
-    return { products, session: local.session };
+    return { products, groups, session: opts.session };
   }
 
   /** Sends the order. A repeated send (same documentId) answers 409 and counts as already sent. */

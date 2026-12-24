@@ -69,6 +69,10 @@ export interface Order {
   reviewedAt: Date | null;
   /** Turn the kitchen's point of sale gave this order; it is the number staff calls out, not `number`. */
   kitchenTurn?: string | null;
+  /** Path of this order in the point of sale, once it was sent there. */
+  posName?: string | null;
+  /** Point of sale session that created it; only that session can read its state back. */
+  posSession?: unknown;
 }
 
 export function calcSubtotalCop(items: OrderItem[]): number {
