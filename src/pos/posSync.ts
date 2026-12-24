@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from "@nestjs/common";
 import { OrderService } from "../orders/orderService";
 import { POS_ACTOR, StaffController } from "../staff/control";
-import type { Order } from "../domain/order";
+import { isPickup, type Order } from "../domain/order";
 import { PosClient, type PosMenu, type PosSession } from "./posClient";
 import { buildPosOrder } from "./posOrder";
 
@@ -10,11 +10,15 @@ export const POS_CLIENT = Symbol("PosClient");
 // The integration guide: cache the menu 10–15 min, follow an order every 30 s for at most 45 min.
 const MENU_TTL_MS = 12 * 60_000;
 const FOLLOW_FOR_MIN = 45;
+// After the cashier accepts: follow the kitchen and the courier every 60 s for at most 2 hours.
+const PROGRESS_FOR_MIN = 120;
+const IN_PROGRESS = ["approved", "ready", "on_the_way"];
 const TICK_MS = 30_000;
 
 /**
  * Keeps the bot's orders and the point of sale in step: an order waiting for the shop's review is sent there,
- * and what the cashier decides (accepted with its turn, or rejected with a reason) comes back to the customer.
+ * what the cashier decides (accepted with its turn, or rejected with a reason) comes back to the customer,
+ * and so does its progress afterwards (ready, on the way, delivered).
  * The bot never accepts an order by itself. Does nothing when the point of sale is not configured.
  */
 @Injectable()
@@ -22,6 +26,7 @@ export class PosSync implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private running = false;
   private menu?: { value: PosMenu; at: number };
+  private ticks = 0;
   private readonly logger = new Logger(PosSync.name);
 
   constructor(
@@ -53,11 +58,16 @@ export class PosSync implements OnModuleInit, OnModuleDestroy {
     if (!this.pos || this.running) return;
     this.running = true;
     try {
+      const slow = this.ticks++ % 2 === 0;
       for (const order of await this.orders.openOrders(3)) {
-        if (order.status !== "pending_review") continue;
+        const age = (this.now() - order.createdAt.getTime()) / 60_000;
         try {
-          if (!order.posName) await this.send(order);
-          else if ((this.now() - order.createdAt.getTime()) / 60_000 <= FOLLOW_FOR_MIN) await this.follow(order);
+          if (order.status === "pending_review") {
+            if (!order.posName) await this.send(order);
+            else if (age <= FOLLOW_FOR_MIN) await this.follow(order);
+          } else if (order.posName && slow && IN_PROGRESS.includes(order.status) && age <= FOLLOW_FOR_MIN + PROGRESS_FOR_MIN) {
+            await this.progress(order);
+          }
         } catch (err) {
           this.logger.error(`Point of sale sync failed for #${order.number}: ${(err as Error).message}`);
         }
@@ -90,6 +100,24 @@ export class PosSync implements OnModuleInit, OnModuleDestroy {
     } else if (state.estado === "rechazado") {
       await this.staff.handle(`rechazar ${order.number} ${(state.mensaje ?? "").replace(/\s+/g, " ").trim()}`.trim(), POS_ACTOR);
       this.logger.log(`#${order.number} rejected in the point of sale`);
+    }
+  }
+
+  /** The kitchen's and the courier's progress, as the same commands staff would write. Steps may be skipped. */
+  private async progress(order: Order): Promise<void> {
+    const { state, session } = await this.pos!.orderState(order.posSession as PosSession, order.posName!);
+    if (session !== order.posSession) await this.orders.setPosLink(order.id, order.posName!, session);
+    const command =
+      state.avance === "listo" && order.status === "approved" ? "listo"
+      : state.avance === "en_camino" && order.status !== "on_the_way" && !isPickup(order) ? "salio"
+      : state.avance === "entregado" ? "entregado"
+      : undefined;
+    if (command) {
+      await this.staff.handle(`${command} ${order.number}`, POS_ACTOR);
+      this.logger.log(`#${order.number} is "${state.avance}" in the point of sale`);
+    } else if (state.avance === "anulado") {
+      // lazy: a sale voided after it was accepted is left to staff; the bot has no "cancel after approval" yet.
+      this.logger.warn(`#${order.number} was voided in the point of sale after it was accepted; staff must tell the customer`);
     }
   }
 }

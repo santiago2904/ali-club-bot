@@ -22,7 +22,9 @@ const order = {
   documentId: "wa-3001234567-20261218T1830",
   codigo: "K7Q2",
   cliente: { nombre: "Ana", telefono: "573001234567", direccion: "" },
-  transfer: true,
+  pago: "transferencia" as const,
+  domicilioVisto: 4000,
+  totalVisto: 32000,
   items: [{ id: "AbC", nombre: "Taco mixto", cantidad: 2, precioVisto: 15000, opciones: [] }],
 };
 
@@ -78,7 +80,7 @@ describe("PosClient", () => {
     const sent = fromFirestore({ mapValue: { fields: JSON.parse(String(calls[0].init?.body)).fields } });
     expect(sent).toMatchObject({
       uid: "u1", estado: "nuevo", canal: "whatsapp-ia", fecha: "2026-12-18", sede: "20_de_Julio", codigo: "K7Q2",
-      pagoAnunciado: "Transferencia", cliente: { nombre: "Ana", telefono: "3001234567", direccion: "" },
+      pago: "transferencia", pagoAnunciado: "Transferencia", domicilioVisto: 4000, totalVisto: 32000, cliente: { nombre: "Ana", telefono: "3001234567", direccion: "" },
     });
     expect(sent.items).toHaveLength(1);
   });

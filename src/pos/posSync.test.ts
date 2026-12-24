@@ -74,7 +74,7 @@ describe("PosSync", () => {
     expect(sent.documentId).not.toContain("573001234567");
     expect(sent.items.map((i) => [i.id, i.cantidad])).toEqual([["P1", 1], ["P2", 2]]);
     expect(sent.items[0].opciones.map((o) => `${o.grupo}:${o.opcion}`)).toEqual(["Salsas Alitas:BBQ", "Salsas Papas:Tomate", "Salsas Papas:Dulce maíz", "Lugar Consumo:DOMICILIO"]);
-    expect(sent.nota).toContain("Domicilio $4.000");
+    expect(sent).toMatchObject({ pago: "efectivo", domicilioVisto: 4000, totalVisto: 52000, cliente: { sector: "Sector Filo" } });
     expect(sent.nota).toContain("FALTA AGREGAR");
     expect((await repo.findById(order.id))?.posName).toBe(`docs/wa-${order.number}-${order.id}`);
   });
@@ -87,6 +87,26 @@ describe("PosSync", () => {
     expect(await repo.findById(order.id)).toMatchObject({ status: "approved", kitchenTurn: "45", reviewedBy: "sistema" });
     expect(wa.sent.some((m) => m.to === "573001234567" && m.kind === "text" && m.text.includes("turno es el *45*"))).toBe(true);
     expect(wa.sent.some((m) => m.to === "sistema")).toBe(false);
+  });
+
+  it("follows the kitchen and the courier after the cashier accepts, even when steps are skipped", async () => {
+    const { repo, wa, pos, sync, order } = await setup();
+    await sync.tick();
+    pos.state = { estado: "aceptado", turno: 7 };
+    await sync.tick();
+    pos.state = { estado: "aceptado", turno: 7, avance: "en_preparacion" };
+    await sync.tick();
+    await sync.tick();
+    expect((await repo.findById(order.id))?.status).toBe("approved");
+    pos.state = { estado: "aceptado", turno: 7, avance: "en_camino" };
+    await sync.tick();
+    await sync.tick();
+    expect((await repo.findById(order.id))?.status).toBe("on_the_way");
+    pos.state = { estado: "aceptado", turno: 7, avance: "entregado" };
+    await sync.tick();
+    await sync.tick();
+    expect((await repo.findById(order.id))?.status).toBe("delivered");
+    expect(wa.sent.filter((m) => m.to === "573001234567" && m.kind === "text" && m.text.includes("en camino"))).toHaveLength(1);
   });
 
   it("tells the customer why when the cashier rejects", async () => {

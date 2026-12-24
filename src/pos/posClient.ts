@@ -56,13 +56,27 @@ export interface PosOrderItem {
 export interface PosOrderInput {
   documentId: string;
   codigo: string;
-  cliente: { nombre: string; telefono: string; direccion: string; indicaciones?: string };
+  cliente: { nombre: string; telefono: string; direccion: string; sector?: string; indicaciones?: string };
   nota?: string;
-  transfer: boolean;
+  pago: "efectivo" | "transferencia";
+  /** Cash only: the bill the customer pays with. */
+  pagaCon?: number;
+  /** Delivery fee the customer saw; the point of sale adds it to the total. */
+  domicilioVisto?: number;
+  /** Products the customer saw, without the delivery fee. */
+  totalVisto: number;
   items: PosOrderItem[];
 }
 
-export type PosOrderState = { estado: "nuevo" | "qr" | "aceptado" | "rechazado" | string; turno?: number | string; mensaje?: string };
+/** `avance` appears once accepted: en_preparacion, listo, en_camino, entregado or anulado. It may skip steps. */
+export type PosOrderState = {
+  estado: "nuevo" | "qr" | "aceptado" | "rechazado" | string;
+  turno?: number | string;
+  mensaje?: string;
+  avance?: string;
+  total?: number;
+  domicilio?: number;
+};
 
 type Fetch = typeof fetch;
 
@@ -186,7 +200,11 @@ export class PosClient {
       sede: this.cfg.sede,
       cliente: { ...order.cliente, telefono: posPhone(order.cliente.telefono) },
       ...(order.nota ? { nota: order.nota } : {}),
-      ...(order.transfer ? { pagoAnunciado: "Transferencia" } : {}),
+      pago: order.pago,
+      ...(order.pago === "transferencia" ? { pagoAnunciado: "Transferencia" } : {}),
+      ...(order.pagaCon ? { pagaCon: order.pagaCon } : {}),
+      ...(order.domicilioVisto ? { domicilioVisto: order.domicilioVisto } : {}),
+      totalVisto: order.totalVisto,
       items: order.items,
     };
     const fields = (toFirestore(body) as any).mapValue.fields;
@@ -207,6 +225,6 @@ export class PosClient {
     const out = await this.authed(session, (t) => this.http(`https://firestore.googleapis.com/v1/${name}`, { headers: { Authorization: `Bearer ${t}` } }));
     if (!out.res.ok) throw new PosError(out.res.status, "Could not read the order from the point of sale");
     const d = docToObject<PosOrderState>((await out.res.json()) as any);
-    return { state: { estado: d.estado, turno: d.turno, mensaje: d.mensaje }, session: out.session };
+    return { state: { estado: d.estado, turno: d.turno, mensaje: d.mensaje, avance: d.avance, total: d.total, domicilio: d.domicilio }, session: out.session };
   }
 }

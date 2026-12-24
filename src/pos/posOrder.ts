@@ -84,11 +84,11 @@ export function buildPosOrder(order: Order, menu: PosMenu): { input: PosOrderInp
     });
   }
   const phone = order.customerPhone.replace(/\D/g, "");
+  // "Cra 1 # 2-3. Paga con $50.000": the bill the customer pays with travels in the address.
+  const bill = order.paymentMethod === "cash" ? Number(/paga con \$?\s*([\d.]+)/i.exec(order.deliveryAddress)?.[1]?.replace(/\./g, "")) : NaN;
   const nota = [
     `WhatsApp #${order.number}`,
-    order.paymentMethod === "cash" ? "Paga en EFECTIVO" : `TRANSFERENCIA${order.proofCheck ? `: ${order.proofCheck}` : ""}`,
-    pickup ? "Recoge en el local" : `Domicilio ${cop(order.deliveryFeeCop)} (${order.zone})`,
-    `Total que vio el cliente: ${cop(order.totalCop)}`,
+    ...(order.paymentMethod === "transfer" && order.proofCheck ? [`Comprobante: ${order.proofCheck}`] : []),
     ...(unmatched.length ? [`FALTA AGREGAR (no está en el sistema): ${unmatched.join("; ")}`] : []),
   ].join(" · ");
   return {
@@ -103,10 +103,13 @@ export function buildPosOrder(order: Order, menu: PosMenu): { input: PosOrderInp
         // Customers who hide their number have no phone: the point of sale still wants 7 digits.
         telefono: phone.length >= 7 ? phone : "0000000",
         direccion: pickup ? "" : order.deliveryAddress.slice(0, 200),
-        ...(pickup ? {} : { indicaciones: mapsLink(order) }),
+        ...(pickup ? {} : { sector: order.zone, indicaciones: mapsLink(order) }),
       },
       nota: nota.slice(0, 500),
-      transfer: order.paymentMethod === "transfer",
+      pago: order.paymentMethod === "transfer" ? "transferencia" : "efectivo",
+      ...(bill > 0 ? { pagaCon: bill } : {}),
+      ...(order.deliveryFeeCop > 0 ? { domicilioVisto: order.deliveryFeeCop } : {}),
+      totalVisto: order.totalCop - order.deliveryFeeCop,
       items,
     },
   };
