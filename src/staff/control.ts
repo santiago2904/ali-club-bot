@@ -185,7 +185,8 @@ export class StaffController {
       await this.store.load(phone);
       const last = this.store.get(phone).history.at(-1);
       if (last?.role !== "assistant") return undefined;
-      return last.content.map((c) => (c.type === "text" ? c.text : "")).join(" ").trim() || undefined;
+      const parts = (Array.isArray(last.content) ? last.content : []) as { type?: string; text?: string }[];
+      return parts.map((c) => (c.type === "text" ? c.text ?? "" : "")).join(" ").trim() || undefined;
     } catch {
       return undefined;
     }
