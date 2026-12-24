@@ -6,6 +6,7 @@ import { OrderService } from "../orders/orderService";
 import { MemoryOrderRepository } from "../orders/memoryOrderRepository";
 import { StaffController } from "../staff/control";
 import { FakeWhatsAppClient } from "../whatsapp/client";
+import { resetSettings, setPos } from "../config/runtimeSettings";
 
 const menu: PosMenu = {
   products: [
@@ -55,6 +56,8 @@ describe("matching the bot's products with the point of sale's", () => {
 
 describe("PosSync", () => {
   const setup = async () => {
+    resetSettings();
+    setPos(true);
     const repo = new MemoryOrderRepository();
     const orders = new OrderService(repo);
     const wa = new FakeWhatsAppClient();
@@ -116,6 +119,21 @@ describe("PosSync", () => {
     await sync.tick();
     expect((await repo.findById(order.id))?.status).toBe("rejected");
     expect(wa.sent.some((m) => m.to === "573001234567" && m.kind === "text" && m.text.includes("No hay alitas"))).toBe(true);
+  });
+
+  it("stops sending and reading with «sistema off», and starts off until staff turns it on", async () => {
+    const { repo, pos, sync, order } = await setup();
+    const staff = new StaffController((sync as any).orders, new FakeWhatsAppClient(), { posConfigured: true, now: () => new Date() } as any);
+    resetSettings();
+    await sync.tick();
+    expect(pos.sent).toHaveLength(0);
+    await staff.handle("sistema on", "573000000001");
+    await sync.tick();
+    expect(pos.sent).toHaveLength(1);
+    await staff.handle("sistema off", "573000000001");
+    pos.state = { estado: "aceptado", turno: 3 };
+    await sync.tick();
+    expect((await repo.findById(order.id))?.status).toBe("pending_review");
   });
 
   it("does nothing when the point of sale is not configured", async () => {

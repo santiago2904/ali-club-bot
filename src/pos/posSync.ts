@@ -4,6 +4,7 @@ import { POS_ACTOR, StaffController } from "../staff/control";
 import { isPickup, type Order } from "../domain/order";
 import { PosClient, type PosMenu, type PosSession } from "./posClient";
 import { buildPosOrder } from "./posOrder";
+import { posEnabled } from "../config/runtimeSettings";
 
 export const POS_CLIENT = Symbol("PosClient");
 
@@ -38,7 +39,7 @@ export class PosSync implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     if (!this.pos) return;
-    this.logger.log("Point of sale sync is ON");
+    this.logger.log(`Point of sale sync is configured; staff switch is ${posEnabled() ? "ON" : "OFF"}`);
     this.timer = setInterval(() => void this.tick(), TICK_MS);
   }
 
@@ -55,7 +56,8 @@ export class PosSync implements OnModuleInit, OnModuleDestroy {
 
   /** One pass over tonight's orders in review. Never throws: one bad order must not stop the rest. */
   async tick(): Promise<void> {
-    if (!this.pos || this.running) return;
+    // "sistema off" from the chat stops everything here: nothing is sent and nothing is read.
+    if (!this.pos || !posEnabled() || this.running) return;
     this.running = true;
     try {
       const slow = this.ticks++ % 2 === 0;

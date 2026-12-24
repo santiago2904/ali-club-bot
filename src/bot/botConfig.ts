@@ -8,6 +8,8 @@ export interface BotConfig {
   qrImagePath: string;
   /** Bank key to pay by transfer without the QR. */
   paymentKey?: string;
+  /** The point of sale connection has its keys; "sistema on/off" decides whether it is used. */
+  posConfigured?: boolean;
   allowedSenders: "*" | string[];
   /** Numbers that can try the bot outside business hours (testing). */
   testSenders?: string[];

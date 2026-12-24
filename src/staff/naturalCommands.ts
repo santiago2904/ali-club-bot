@@ -26,6 +26,7 @@ export const COMMAND_HELP = [
   "tiempo 30 (cuánto se demoran los pedidos hoy) · tiempo off",
   "🤖 *Bot y equipo*",
   "estado · bot off / on · bot off 3001234567",
+  "sistema on / off (enviar los pedidos a la caja)",
   "admin 3001234567 · admin quitar 3001234567 · admin",
   "",
   "También me puedes escribir o mandar un audio normal, por ejemplo: «se acabaron las alitas», «aprueba el de Camila, turno 45» o «hoy no subimos a Belencito».",

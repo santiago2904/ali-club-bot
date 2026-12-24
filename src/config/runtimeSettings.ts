@@ -10,6 +10,8 @@ export interface RuntimeSettings {
   /** Epoch ms (next midnight): "domicilio off" is a decision for today only. */
   deliveryOffExpiresAt?: number | null;
   botEnabled: boolean;
+  /** Orders go to the point of sale only while this is true ("sistema on"). Off until staff turns it on; kept across restarts. */
+  posEnabled?: boolean;
   /** undefined = the configured courier, null = nobody today, list = today's couriers (one or several). */
   couriers?: string[] | null;
   /** Epoch ms (next midnight) when today's courier stops being the courier. */
@@ -62,6 +64,7 @@ export function hydrateSettings(raw: unknown): void {
   if (typeof r.deliveryResumeAt === "number") next.deliveryResumeAt = r.deliveryResumeAt;
   if (typeof r.deliveryOffExpiresAt === "number") next.deliveryOffExpiresAt = r.deliveryOffExpiresAt;
   if (typeof r.botEnabled === "boolean") next.botEnabled = r.botEnabled;
+  if (typeof r.posEnabled === "boolean") next.posEnabled = r.posEnabled;
   if (r.couriers === null) next.couriers = null;
   else if (Array.isArray(r.couriers) && r.couriers.every((c) => typeof c === "string")) next.couriers = r.couriers as string[];
   // Snapshots written before several couriers were supported.
@@ -118,6 +121,14 @@ export function deliveryResumeText(now: Date): string | null {
 
 export function botEnabled(): boolean {
   return state.botEnabled;
+}
+
+export function posEnabled(): boolean {
+  return state.posEnabled === true;
+}
+
+export function setPos(on: boolean): void {
+  update({ posEnabled: on });
 }
 
 export function setBot(on: boolean): void {

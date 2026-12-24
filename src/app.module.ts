@@ -34,6 +34,7 @@ const botConfig: BotConfig = {
     return effectiveStaff(env.STAFF_CHAT_ID);
   },
   courierChatId: env.COURIER_CHAT_ID,
+  posConfigured: Boolean(env.POS_API_KEY && env.POS_PROJECT_ID && env.POS_COMPANY && env.POS_SEDE),
   qrImagePath: env.QR_IMAGE_PATH,
   paymentKey: env.PAYMENT_KEY,
   allowedSenders: env.ALLOWED_SENDERS,

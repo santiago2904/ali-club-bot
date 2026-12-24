@@ -4,7 +4,7 @@ import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { findZone, fixedZones, isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { delayText, getMenu, isSoldOut, searchProducts } from "../config/menu";
 import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
-import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, removeStaff, setCouriers, setDelayed, setSoldOut, setWaitMinutes, waitMinutes, setZoneFee, setZoneOff } from "../config/runtimeSettings";
+import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, posEnabled, removeStaff, setPos, setCouriers, setDelayed, setSoldOut, setWaitMinutes, waitMinutes, setZoneFee, setZoneOff } from "../config/runtimeSettings";
 import { OrderService } from "../orders/orderService";
 import { SESSION_STORE, type SessionStore } from "../sessions/sessionStore";
 import { LLM_CLIENT, type LlmClient } from "../agent/llmClient";
@@ -31,7 +31,8 @@ export type StaffCommand =
   | { action: "orders" }
   | { action: "help" }
   | { action: "status" }
-  | { action: "bot"; on: boolean; phone?: string };
+  | { action: "bot"; on: boolean; phone?: string }
+  | { action: "pos"; on: boolean };
 
 const RE = /^(aprobar|rechazar)\s+#?(\d+)\s*(.*)$/i;
 const READY_RE = /^listo\s+#?(\d+)$/i;
@@ -72,6 +73,8 @@ export function parseStaffCommand(text: string): StaffCommand | null {
   const t = text.trim();
   const ready = READY_RE.exec(t);
   if (ready) return { action: "ready", orderNumber: Number(ready[1]) };
+  const pos = /^\s*sistema\s+(on|off)\s*$/i.exec(t);
+  if (pos) return { action: "pos", on: pos[1].toLowerCase() === "on" };
   const bot = BOT_RE.exec(t);
   if (bot) {
     const phone = normalizePhone(bot[2] ?? "");
@@ -226,6 +229,18 @@ export class StaffController {
       return true;
     }
 
+    if (cmd.action === "pos") {
+      setPos(cmd.on);
+      await this.tell(reviewedBy,
+        !this.config?.posConfigured
+          ? "⚠️ La conexión con el sistema no está configurada en el servidor; este comando no cambia nada todavía."
+          : cmd.on
+            ? "🖥️ Sistema CONECTADO. Los pedidos nuevos llegan a la caja en «Por enlace»: acéptalos o recházalos allá y yo le aviso al cliente. Para desconectar: sistema off"
+            : "🔌 Sistema DESCONECTADO. Dejo de enviar pedidos a la caja y de leer lo que pase allá; se aprueban por aquí como antes. Los que ya estaban en la caja hay que aprobarlos aquí. Para reconectar: sistema on",
+      );
+      return true;
+    }
+
     if (cmd.action === "status") {
       const now = this.config?.now() ?? new Date();
       const resume = deliveryResumeText(now);
@@ -233,6 +248,7 @@ export class StaffController {
       await this.tell(reviewedBy,
         [
           `🤖 Bot: ${isBotEnabled() ? "ACTIVO" : "APAGADO (bot on para activar)"}`,
+          ...(this.config?.posConfigured ? [`🖥️ Sistema (caja): ${posEnabled() ? "CONECTADO (sistema off para desconectar)" : "DESCONECTADO (sistema on para conectar)"}`] : []),
           `🛵 Domicilios: ${isDeliveryEnabled(now) ? "ACTIVOS" : resume ? `APAGADOS hasta las ${resume}` : "APAGADOS (domicilio on para activar)"}`,
           `👤 Domiciliarios: ${couriers.length ? couriers.map((c) => `+${c}`).join(", ") : "ninguno (domiciliario <número> para asignar)"}`,
           `🧑‍🍳 Admins extra de hoy: ${extraStaff(now).map((c) => `+${c}`).join(", ") || "ninguno (admin <número> para agregar)"}`,
