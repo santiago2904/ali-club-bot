@@ -162,7 +162,7 @@ export class StaffController {
     if (!this.llm) return false;
     let intent;
     try {
-      intent = await interpretStaffMessage(this.llm, text, await this.orders.openOrders());
+      intent = await interpretStaffMessage(this.llm, text, await this.orders.openOrders(), await this.lastBotMessage(reviewedBy));
     } catch (err) {
       console.error("Could not interpret the admin's message:", (err as Error).message);
       return false;
@@ -176,6 +176,19 @@ export class StaffController {
     await this.tell(reviewedBy, `🤖 Entendí: ${intent.commands.join(" · ")}`);
     for (const command of intent.commands) await this.handle(command, reviewedBy);
     return true;
+  }
+
+  /** What the bot last said to this admin in their own chat as a customer, so "la de 15" is read as an answer to it. */
+  private async lastBotMessage(phone: string): Promise<string | undefined> {
+    if (!this.store) return undefined;
+    try {
+      await this.store.load(phone);
+      const last = this.store.get(phone).history.at(-1);
+      if (last?.role !== "assistant") return undefined;
+      return last.content.map((c) => (c.type === "text" ? c.text : "")).join(" ").trim() || undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**

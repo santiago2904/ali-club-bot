@@ -68,6 +68,10 @@ const SYSTEM = [
   "  en reply di en una frase corta qué falta. No ejecutes nada a medias.",
   "- Si el mensaje es alguien pidiendo comida, saludando o preguntando como lo haría un CLIENTE (está probando el bot),",
   "  usa kind=customer.",
+  "- El administrador también puede estar pidiendo comida como cliente. Si hay CONVERSACIÓN COMO CLIENTE y el mensaje",
+  "  responde a lo último que el bot le preguntó ahí (cuál producto, tamaño, precio, salsa, dirección, forma de pago, sí/no),",
+  "  es kind=customer aunque traiga un número: «la de 15» después de «¿Sencilla ($15.000) o doble ($21.000)?» es la de",
+  "  $15.000, NO el pedido 15.",
   "- Si es una petición de administrador que ningún comando cubre, usa kind=unknown y dilo en reply.",
   "- Responde SIEMPRE llamando la herramienta staff_intent, una sola vez.",
 ].join("\n");
@@ -94,9 +98,11 @@ const openOrdersText = (orders: Order[]): string =>
     : "(ninguno)";
 
 /** Turns free text into commands the exact parser accepts. Anything it cannot validate is dropped. */
-export async function interpretStaffMessage(llm: LlmClient, text: string, openOrders: Order[]): Promise<StaffIntent> {
+export async function interpretStaffMessage(llm: LlmClient, text: string, openOrders: Order[], lastBotMessage?: string): Promise<StaffIntent> {
   const res = await llm.complete(
-    `${SYSTEM}\n\nPEDIDOS ABIERTOS:\n${openOrdersText(openOrders)}`,
+    `${SYSTEM}\n\nPEDIDOS ABIERTOS:\n${openOrdersText(openOrders)}${
+      lastBotMessage ? `\n\nCONVERSACIÓN COMO CLIENTE (lo último que el bot le dijo a este administrador): «${lastBotMessage.slice(0, 400)}»` : ""
+    }`,
     [{ role: "user", content: [{ type: "text", text }] }],
     [TOOL],
   );
