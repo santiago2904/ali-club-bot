@@ -53,6 +53,7 @@ const SYSTEM = [
   "- demorado <producto> [minutos] | a tiempo <producto> | a tiempo todo | demorados",
   "- admin <celular> | admin quitar <celular> | admin",
   "- bot off | bot on | bot off <celular del cliente> | bot on <celular del cliente>",
+  "- sistema off | sistema on      desconecta o conecta el envío de pedidos al sistema del local (la caja, el punto de venta, «Por enlace»). NO es lo mismo que apagar el bot",
   "- tiempo <minutos> | tiempo off   cuánto se están demorando los pedidos hoy (el bot se lo dice a los clientes)",
   "- estado                      cómo está todo",
   "- ayuda                       lista de comandos",
