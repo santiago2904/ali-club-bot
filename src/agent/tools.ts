@@ -70,7 +70,7 @@ export async function runTool(
 
   switch (name) {
     case "get_menu": {
-      const lines = getMenu().map((p) => `- ${p.id}: ${p.name} — ${cop(p.priceCop)}${isSoldOut(p.id) ? " (AGOTADO hoy, no se puede pedir)" : delayText(p.id) ? ` (${delayText(p.id)})` : ""}`);
+      const lines = getMenu().map((p) => `- ${p.id}: ${p.name} — ${cop(p.priceCop)}${isSoldOut(p.id) ? " (AGOTADO hoy, no se puede pedir)" : delayText(p.id) ? ` (${delayText(p.id)})` : ""}${p.has ? ` [trae: ${p.has}]` : ""}`);
       return { result: `Menú:\n${lines.join("\n")}` };
     }
 
