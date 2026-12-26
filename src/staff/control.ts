@@ -597,6 +597,24 @@ export class StaffController {
     return true;
   }
 
+  /**
+   * The courier wrote "llevo", "ya salí", "voy" without a number. With one order waiting to leave it is that one;
+   * with several, the list comes back so they answer with the number.
+   */
+  async courierLeaving(courier: string): Promise<void> {
+    const waiting = (await this.orders.openOrders()).filter((o) => ["approved", "ready"].includes(o.status) && !isPickup(o));
+    if (waiting.length === 1) {
+      await this.handle(`salio ${waiting[0].number}`, courier);
+      return;
+    }
+    await this.tell(
+      courier,
+      waiting.length === 0
+        ? "No hay domicilios esperando para salir."
+        : `¿Con cuál sales? Escribe *salio* y el número:\n${waiting.map((o) => `• salio ${o.number}${o.kitchenTurn ? ` (turno ${o.kitchenTurn})` : ""} · ${o.customerName} · ${o.zone}`).join("\n")}`,
+    );
+  }
+
   /** Every courier on shift gets the order; they agree among themselves who takes it. */
   private async notifyCouriers(order: Order): Promise<{ ok: string[]; failed: string[] }> {
     const couriers = effectiveCouriers(this.config?.courierChatId, this.config?.now() ?? new Date());

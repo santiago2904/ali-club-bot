@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { FIXED_ZONES, fixedZoneFee, haversineKm, quoteDelivery, STORE_LOCATION } from "./delivery";
+import { FIXED_ZONES, findZone, fixedZoneFee, haversineKm, quoteDelivery, STORE_LOCATION } from "./delivery";
 
 describe("delivery", () => {
   it("haversineKm is ~1.11 km per 0.01° of latitude", () => {
@@ -31,7 +31,12 @@ describe("delivery", () => {
     expect(fixedZoneFee("Santa Mónica")).toBe(7000);
     expect(fixedZoneFee("Laureles")).toBeUndefined();
     expect(fixedZoneFee("Pandora")).toBe(5000);
-    expect(FIXED_ZONES.length).toBe(21);
+    expect(FIXED_ZONES.length).toBe(28);
+    expect(findZone("por la iglesia del salado")?.feeCop).toBe(5000);
+    expect(findZone("salado")?.feeCop).toBe(6000);
+    expect(findZone("el reversadero del depósito")?.name).toBe("Reversadero del Depósito");
+    expect(findZone("en el deposito")?.feeCop).toBe(6000);
+    expect(findZone("recuerditos")?.feeCop).toBe(2000);
   });
 
   it("rejects addresses beyond the last band", () => {

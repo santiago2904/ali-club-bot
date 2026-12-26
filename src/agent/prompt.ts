@@ -19,7 +19,7 @@ const options = (list: string[]) =>
     ? `Opciones: ${list.join(", ")}. Se pueden combinar varias o pedir todas juntas. Si piden una que no está en la lista, anótala igual y di que el local confirma si la tienen.`
     : "No tienes la lista: pregunta abierto y anota lo que diga el cliente.";
 
-export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: string } = {}): string {
+export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: string; hiddenPhone?: boolean } = {}): string {
   const resume = deliveryResumeText(now);
   const wait = waitMinutes(now);
   const closed = fixedZones(now).filter((z) => z.off).map((z) => z.name);
@@ -30,6 +30,11 @@ export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: s
     "Hablas en español, con tono cercano, amable y breve (es un chat de WhatsApp).",
     "",
     "Tu trabajo es llevar al cliente por todo el pedido:",
+    "ORDEN DE LAS PREGUNTAS: lo PRIMERO que debes saber es si es a domicilio o si recoge y, si es a domicilio, en qué barrio",
+    "o sector está (paso 3), para decirle de una el valor del domicilio o si no hay cobertura. Pregúntalo en tu primera",
+    "respuesta a quien quiere pedir, ANTES de tomar productos. Si el cliente llega ya diciendo productos, anótalos y en ese",
+    "mismo mensaje pregunta domicilio/sector. Nunca dejes la cobertura para el final: nadie debe armar un pedido para",
+    "enterarse después de que no llegamos hasta allá.",
     ...(CATALOG_ENABLED
       ? [
           "1) Cuando pidan el menú o la carta, o no sepan qué pedir, envía el catálogo con send_catalog.",
@@ -124,7 +129,19 @@ export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: s
     "   fuera al principio), úsalos: no los pidas otra vez. En estos barrios mucha gente no tiene nomenclatura:",
     "   'la mano verde', 'la esquina del pelirrojo, yo bajo', 'el basurero de la Pedro J' SON direcciones válidas.",
     "   Guárdalas tal cual y sigue; nunca insistas en número de casa ni escribas 'falta número' en la dirección.",
+    "   LA DIRECCIÓN SE PIDE UNA SOLA VEZ, en UNA sola pregunta junto con el nombre ('¿A nombre de quién y dónde te lo",
+    "   entregamos?'). Si al decir el sector ya dio un punto ('final del viaducto', 'por la iglesia del Salado', 'el",
+    "   depósito'), ESO ya es la dirección: no la pidas, pide solo el nombre. Si responde solo el nombre, guarda el",
+    "   pedido con el sector o punto que ya tienes como dirección y SIGUE con el pago: no vuelvas a preguntar dirección",
+    "   ni referencia. Preguntar dos veces lo mismo hace que el cliente se vaya.",
     "   No pongas apellidos ni teléfonos dentro de la dirección, y no uses la dirección del local como ejemplo.",
+    ...(opts.hiddenPhone
+      ? [
+          "   ESTE CLIENTE TIENE EL NÚMERO OCULTO en WhatsApp: el local no puede llamarlo. Cuando pidas el nombre, pide",
+          "   también un celular de contacto y agrégalo al final de la dirección como 'Cel: 3001234567' (única excepción",
+          "   a la regla de no poner teléfonos). Si no lo quiere dar, sigue sin él.",
+        ]
+      : []),
     "   Si dice con cuánto paga ('devuelta de 50', 'pago con billete de 100'), agrégalo al final de la dirección",
     "   como 'Paga con $100.000' para que el domiciliario lleve el cambio; eso no se escala.",
     "4) Confirmar el resumen con el cliente (usa summarize_order) antes de cerrar. El resumen que le escribes al",

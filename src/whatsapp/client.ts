@@ -6,6 +6,9 @@ export function destination(id: string): { to: string } | { recipient: string } 
 }
 
 /** How staff sees a customer: the phone, or a note when WhatsApp hides it. */
+/** WhatsApp hides some customers' numbers and gives a long internal id instead. */
+export const isRealPhone = (id: string): boolean => /^\d{10,13}$/.test(id);
+
 export function contactLabel(id: string): string {
   return /^\d+$/.test(id) ? `+${id}` : `cliente sin número visible (${id})`;
 }

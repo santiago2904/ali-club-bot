@@ -77,8 +77,13 @@ describe("PosSync", () => {
     expect(sent.documentId).not.toContain("573001234567");
     expect(sent.items.map((i) => [i.id, i.cantidad])).toEqual([["P1", 1], ["P2", 2]]);
     expect(sent.items[0].opciones.map((o) => `${o.grupo}:${o.opcion}`)).toEqual(["Salsas Alitas:BBQ", "Salsas Papas:Tomate", "Salsas Papas:Dulce maíz", "Lugar Consumo:DOMICILIO"]);
-    expect(sent).toMatchObject({ pago: "efectivo", domicilioVisto: 4000, totalVisto: 52000, cliente: { sector: "Sector Filo" } });
+    expect(sent).toMatchObject({ pago: "efectivo", domicilioVisto: 4000, totalVisto: 52000, cliente: { sector: "Filo" } });
     expect(sent.nota).toContain("FALTA AGREGAR");
+    expect(sent.nota).not.toContain("WhatsApp");
+    // The sauces are options already: the ticket does not repeat them as a note.
+    expect(sent.items.map((i) => i.nota)).toEqual([undefined, undefined]);
+    expect(sent.cliente).toMatchObject({ sector: "Filo", telefono: "573001234567" });
+    expect(sent.cliente.indicaciones).toBeUndefined();
     expect((await repo.findById(order.id))?.posName).toBe(`docs/wa-${order.number}-${order.id}`);
   });
 
@@ -140,6 +145,19 @@ describe("PosSync", () => {
     const orders = new OrderService(new MemoryOrderRepository());
     await orders.confirm("57300", draft(), "cash");
     await new PosSync(orders, new StaffController(orders, new FakeWhatsAppClient()), null).tick();
+  });
+
+  it("keeps in the note only what the options do not say, and the phone the customer gave when WhatsApp hides theirs", async () => {
+    const order = (await setup()).order;
+    const { input } = buildPosOrder({
+      ...order, customerPhone: "2644702056035179", deliveryAddress: "El depósito, apto 201. Cel: 300 123 4567",
+      items: [
+        { productId: "alitas_8", name: "Combo 8 alitas con papas a la francesa", quantity: 1, unitPriceCop: 18000, notes: "4 en BBQ y 4 en miel mostaza, papas con rosada, bien doradas" },
+      ],
+    } as any, menu);
+    expect(input.items[0].nota).toBe("4 en BBQ y 4 en miel mostaza, bien doradas");
+    expect(input.cliente.telefono).toBe("3001234567");
+    expect(buildPosOrder({ ...order, customerPhone: "2644702056035179" } as any, menu).input.cliente.telefono).toBe("0000000");
   });
 
   it("a pickup order goes as PASAN with no address", async () => {

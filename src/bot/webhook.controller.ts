@@ -80,10 +80,13 @@ export class WebhookController {
             // The courier can only report a delivery; today's courier is never taken for a customer.
             if (msg.kind === "text" && ["delivered", "onway"].includes(parseStaffCommand(msg.text)?.action ?? "")) {
               await this.staff.handle(msg.text, msg.from);
+            } else if (msg.kind === "text" && /^\s*(ya\s+)?(lo\s+)?(llevo|voy|sal[ií]|saliendo|en camino|voy en camino)\b/i.test(msg.text)) {
+              // No number to remember: "llevo" is enough when one order is waiting to leave.
+              await this.staff.courierLeaving(msg.from);
             } else if (msg.kind === "text") {
               await this.whatsapp?.sendText(
                 msg.from,
-                "Hoy estás como domiciliario de Ali~club. Por aquí solo te llegan los domicilios; al salir con uno escribe: salio #número, y al entregarlo: entregado #número. Para lo demás, habla con el local.",
+                "Hoy estás como domiciliario de Ali~club. Por aquí solo te llegan los domicilios; al salir con uno escribe *llevo* (o salio #número), y al entregarlo: entregado #número. Para lo demás, habla con el local.",
               );
             }
             return;

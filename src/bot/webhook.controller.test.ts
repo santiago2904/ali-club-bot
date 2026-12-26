@@ -68,13 +68,15 @@ describe("POST /webhook routing", () => {
 
   it("lets the courier mark an order delivered, but nothing else", async () => {
     const orchestrator = { handleText: vi.fn(async () => []) };
-    const staff = { handle: vi.fn(async () => true) };
+    const staff = { handle: vi.fn(async () => true), courierLeaving: vi.fn(async () => undefined) };
     const config: BotConfig = { staffChatIds: ["staff-1"], courierChatId: "courier-1", qrImagePath: "/qr.png", allowedSenders: ["57300"], now: () => new Date() };
     const ctrl = new WebhookController(orchestrator as any, staff as any, config, "verify-me");
     await ctrl.receive(textBody("courier-1", "c1", "entregado #12"));
     expect(staff.handle).toHaveBeenCalledWith("entregado #12", "courier-1");
     await ctrl.receive(textBody("courier-1", "c2", "aprobar #12"));
     expect(staff.handle).toHaveBeenCalledTimes(1);
+    await ctrl.receive(textBody("courier-1", "c3", "Ya lo llevo"));
+    expect(staff.courierLeaving).toHaveBeenCalledWith("courier-1");
   });
 
   it("never takes today's courier for a customer", async () => {

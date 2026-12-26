@@ -1,4 +1,4 @@
-import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
+import { isPickup, itemLabel, type Order } from "../domain/order";
 import type { PosMenu, PosOptionGroup, PosOrderInput, PosOrderItem, PosProduct } from "./posClient";
 
 // The bot and the point of sale name the same dish differently
@@ -60,6 +60,27 @@ function optionsFor(product: PosProduct, notes: string | undefined, pickup: bool
   ];
 }
 
+// Words that say nothing by themselves once the sauce is an option: "alitas bañadas en BBQ", "papas con rosada".
+const NOTE_FILLER = new Set(["alitas", "alita", "papas", "papa", "banadas", "banada", "en", "con", "las", "la", "los", "el", "de", "y", "salsa", "salsas", "van", "va", "hamburguesa"]);
+
+/**
+ * What the options did not capture ("bien asada", "8 en BBQ y 8 en miel mostaza", "pero poquitas"):
+ * the kitchen ticket must not repeat as a note the sauces it already prints as options.
+ */
+function leftover(notes: string | undefined, product: PosProduct, groups: PosOptionGroup[]): string {
+  const mine = groups.filter((g) => product.grupos.includes(g.id) && g.id !== "Lugar Consumo");
+  return (notes ?? "")
+    .split(/[,;.]/)
+    .map((part) => part.trim())
+    .filter((part) => {
+      const picked = mine.flatMap((g) => pick(g, part));
+      if (!part || !picked.length) return Boolean(part);
+      const known = new Set(picked.flatMap((o) => [...plain(o.opcion).split(" "), ...(SAUCE_WORDS[plain(o.opcion)] ?? []).flatMap((w) => w.split(" "))]));
+      return plain(part).split(" ").some((w) => !NOTE_FILLER.has(w) && !known.has(w));
+    })
+    .join(", ");
+}
+
 const cop = (n: number): string => `$${n.toLocaleString("es-CO")}`;
 
 /** The bot's order in the shape the point of sale takes. Items it does not sell there go in the note, never dropped silently. */
@@ -80,17 +101,17 @@ export function buildPosOrder(order: Order, menu: PosMenu): { input: PosOrderInp
       cantidad: item.quantity,
       precioVisto: item.unitPriceCop + opciones.reduce((sum, o) => sum + o.precio, 0),
       opciones,
-      ...(item.notes ? { nota: item.notes.slice(0, 200) } : {}),
+      ...(leftover(item.notes, product, menu.groups) ? { nota: leftover(item.notes, product, menu.groups).slice(0, 200) } : {}),
     });
   }
-  const phone = order.customerPhone.replace(/\D/g, "");
+  // WhatsApp hides some numbers behind a long id; the customer's own "Cel: 300..." in the address is the one to call.
+  const own = /cel:?\s*(\d[\d\s]{8,14})/i.exec(order.deliveryAddress)?.[1]?.replace(/\D/g, "");
+  const chat = order.customerPhone.replace(/\D/g, "");
+  const phone = own ?? (/^\d{10,13}$/.test(chat) ? chat : "");
   // "Cra 1 # 2-3. Paga con $50.000": the bill the customer pays with travels in the address.
   const bill = order.paymentMethod === "cash" ? Number(/paga con \$?\s*([\d.]+)/i.exec(order.deliveryAddress)?.[1]?.replace(/\./g, "")) : NaN;
-  const nota = [
-    `WhatsApp #${order.number}`,
-    ...(order.paymentMethod === "transfer" && order.proofCheck ? [`Comprobante: ${order.proofCheck}`] : []),
-    ...(unmatched.length ? [`FALTA AGREGAR (no está en el sistema): ${unmatched.join("; ")}`] : []),
-  ].join(" · ");
+  // The ticket is for the kitchen and the courier: only what is missing from it goes in the note.
+  const nota = unmatched.length ? `FALTA AGREGAR (no está en el sistema): ${unmatched.join("; ")}` : "";
   return {
     unmatched,
     input: {
@@ -103,9 +124,9 @@ export function buildPosOrder(order: Order, menu: PosMenu): { input: PosOrderInp
         // Customers who hide their number have no phone: the point of sale still wants 7 digits.
         telefono: phone.length >= 7 ? phone : "0000000",
         direccion: pickup ? "" : order.deliveryAddress.slice(0, 200),
-        ...(pickup ? {} : { sector: order.zone, indicaciones: mapsLink(order) }),
+        ...(pickup ? {} : { sector: order.zone.replace(/^Sector /, "") }),
       },
-      nota: nota.slice(0, 500),
+      ...(nota ? { nota: nota.slice(0, 500) } : {}),
       pago: order.paymentMethod === "transfer" ? "transferencia" : "efectivo",
       ...(bill > 0 ? { pagaCon: bill } : {}),
       ...(order.deliveryFeeCop > 0 ? { domicilioVisto: order.deliveryFeeCop } : {}),

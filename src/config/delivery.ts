@@ -50,6 +50,14 @@ export const FIXED_ZONES: { name: string; feeCop: number; hint?: string }[] = [
   { name: "Socorro", feeCop: 7000 },
   { name: "Santa Mónica", feeCop: 7000 },
   { name: "Belencito Corazón", feeCop: 9000 },
+  // Admin's list, 26 Dec 2026.
+  { name: "Licorera Donde Mano", feeCop: 2000 },
+  { name: "Recuerditos", feeCop: 2000 },
+  { name: "Donde Parra", feeCop: 4000 },
+  { name: "Base de los Soldados", feeCop: 5000 },
+  { name: "Iglesia del Salado", feeCop: 5000 },
+  { name: "El Depósito", feeCop: 6000 },
+  { name: "Reversadero del Depósito", feeCop: 6000 },
 ];
 
 const FIXED_ZONE_PREFIX = "Sector ";
@@ -78,7 +86,10 @@ export function findZone(text: string, now: Date = new Date()): Zone | undefined
   const zones = fixedZones(now);
   const exact = zones.find((z) => normalizeText(z.name) === q);
   if (exact) return exact;
-  const near = zones.filter((z) => normalizeText(z.name).includes(q) || q.includes(normalizeText(z.name)));
+  // "por la iglesia del salado" names both Salado and Iglesia del Salado: the longest name said is the one meant.
+  const said = zones.filter((z) => q.includes(normalizeText(z.name))).sort((a, b) => b.name.length - a.name.length);
+  if (said.length) return said[0];
+  const near = zones.filter((z) => normalizeText(z.name).includes(q));
   return near.length === 1 ? near[0] : undefined;
 }
 

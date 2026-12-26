@@ -3,7 +3,7 @@ import { staffWindowOpen } from "../bot/staffWindow";
 import { LLM_CLIENT, type LlmClient } from "./llmClient";
 import { SESSION_STORE, type SessionStore } from "../sessions/sessionStore";
 import { OrderService } from "../orders/orderService";
-import { contactLabel, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
+import { contactLabel, isRealPhone, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 import { PROOF_STORAGE, type ProofStorage } from "../storage/proofStorage";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
 import { calcSubtotalCop, isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
@@ -15,7 +15,7 @@ import { staffOrderCard } from "./orderCard";
 import { isOpen, hoursText } from "../config/businessHours";
 import { findProductByRetailerId, isSoldOut } from "../config/menu";
 import { isDeliveryEnabled, isFixedZone, quoteDelivery } from "../config/delivery";
-import { deliveryResumeText } from "../config/runtimeSettings";
+import { deliveryResumeText, posEnabled } from "../config/runtimeSettings";
 import type { CatalogOrderItem } from "../whatsapp/webhook";
 import type { Session } from "../sessions/sessionStore";
 
@@ -109,7 +109,7 @@ export class Orchestrator {
     intro += closedNote + (await this.staffNote(phone, session));
     session.history.push({ role: "user", content: [{ type: "text", text: intro + text }] });
 
-    const system = buildSystemPrompt(this.config.now(), { paymentKey: this.config.paymentKey });
+    const system = buildSystemPrompt(this.config.now(), { paymentKey: this.config.paymentKey, hiddenPhone: !isRealPhone(phone) });
     const replies: string[] = [];
     // Text the model wrote before a tool call; used only if it ends the turn without saying anything.
     let held = "";
@@ -472,6 +472,24 @@ export class Orchestrator {
 
   async notifyStaffPendingReview(order: Order): Promise<void> {
     const cop = (n: number) => `$${n.toLocaleString("es-CO")}`;
+    // With the point of sale connected the order shows up there ("Por enlace"): staff asked not to get the
+    // review card as well. Only the proof of a transfer still comes here, so someone can check it in the bank.
+    // If the cashier does not take it, the pending reminder alerts staff.
+    if (this.config.posConfigured && posEnabled()) {
+      if (!order.proofImagePath) return;
+      const caption = `🧾 Comprobante · ${order.customerName} · ${cop(order.totalCop)}${order.proofCheck ? `\n${order.proofCheck}` : ""}\nEl pedido está en la caja (Por enlace).`;
+      let sent = 0;
+      for (const staff of this.config.staffChatIds) {
+        try {
+          await this.whatsapp.sendImage(staff, order.proofImagePath, caption.slice(0, 1000));
+          sent++;
+        } catch (err) {
+          console.error(`Proof to ${staff} failed:`, (err as Error).message);
+        }
+      }
+      // Nobody could get the image (all outside WhatsApp's 24h window): fall back to the usual card.
+      if (sent > 0) return;
+    }
     const items = order.items.map(itemLabel).join(", ");
     const pickup = isPickup(order);
     const payment =
