@@ -73,8 +73,8 @@ export const colombiaMinutes = (now: Date): number => (((now.getUTCHours() + 19)
 export const closedByHour = (closesAt: number | undefined, now: Date): boolean =>
   closesAt !== undefined && closesAt >= 0 && (colombiaMinutes(now) >= closesAt || colombiaMinutes(now) < 6 * 60);
 
-// Places the couriers do not go to at night (owner, 29 Dec 2026): from 7:30 p.m. on weekdays, 7:00 p.m. on
-// Saturdays and Sundays. Santa Lucía has no fixed fee (it is quoted by distance), so it is only a name here.
+// Places the couriers do not go to at night (owner, 29 Dec 2026): from 7:30 p.m. Monday to Thursday, 7:00 p.m. on
+// Fridays, Saturdays and Sundays. Santa Lucía has no fixed fee (it is quoted by distance), so it is only a name here.
 export const NIGHT_CLOSED = ["Nariño", "Santa Mónica", "Santa Lucía"];
 const NIGHT_CLOSE = { weekday: 19 * 60 + 30, weekend: 19 * 60 };
 // A night's service runs past midnight: 1 a.m. on Monday still belongs to Sunday's night.
@@ -85,7 +85,7 @@ export function closesAt(name: string, now: Date = new Date()): number | undefin
   const own = zoneCloseAt()[name];
   if (own !== undefined) return own < 0 ? undefined : own;
   if (!NIGHT_CLOSED.includes(name)) return undefined;
-  return [0, 6].includes(serviceDay(now)) ? NIGHT_CLOSE.weekend : NIGHT_CLOSE.weekday;
+  return [0, 5, 6].includes(serviceDay(now)) ? NIGHT_CLOSE.weekend : NIGHT_CLOSE.weekday;
 }
 
 /** Every place with no delivery right now: sectors closed today or by the hour, and the night-only names. */

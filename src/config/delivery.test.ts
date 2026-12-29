@@ -80,6 +80,9 @@ describe("sectors that close at night and the time told to customers", () => {
     expect(closedPlaces(tue(19, 30))).toEqual(["Nariño", "Santa Mónica", "Santa Lucía"]);
     expect(closedPlaces(sat(19, 0))).toEqual(["Nariño", "Santa Mónica", "Santa Lucía"]);
     expect(closedPlaces(sat(18, 59))).toEqual([]);
+    // Friday counts as weekend (owner, 29 Dec 2026): 1 Jan 2027 is a Friday.
+    expect(closedPlaces(new Date(Date.UTC(2027, 0, 1, 19 + 5, 0)))).toHaveLength(3);
+    expect(closedPlaces(new Date(Date.UTC(2026, 11, 31, 19 + 5, 0)))).toEqual([]);
     expect(closedPlaces(tue(25))).toHaveLength(3); // 1 a.m., same night
     expect(findZone("nariño", tue(20))?.off).toBe(true);
     expect(buildSystemPrompt(tue(20))).toContain("HOY NO HAY DOMICILIO a: Nariño, Santa Mónica, Santa Lucía");
