@@ -108,6 +108,12 @@ export class OrderService {
     return this.repo.setPosLink(orderId, posName, posSession);
   }
 
+  /** "Paga con $50.000" at the end of the address, replacing an earlier one: the courier reads it there. */
+  noteCashBill(order: Order, billCop: number): Promise<Order> {
+    const base = order.deliveryAddress.replace(/\.?\s*Paga con \$[\d.]+/i, "").trim();
+    return this.repo.setDeliveryAddress(order.id, `${base}. Paga con $${billCop.toLocaleString("es-CO")}`);
+  }
+
   setKitchenTurn(orderId: string, turn: string): Promise<Order> {
     return this.repo.setKitchenTurn(orderId, turn);
   }

@@ -5,6 +5,7 @@ import { contactLabel, type WhatsAppClient } from "../whatsapp/client";
 import { calcSubtotalCop, calcTotalCop, emptyDraft, isPickup, PICKUP_ADDRESS, PICKUP_ZONE, itemLabel, statusText, type PaymentMethod } from "../domain/order";
 import { findZone, fixedZoneLabel, isDeliveryEnabled } from "../config/delivery";
 import { waitEstimate } from "../config/waitEstimate";
+import { effectiveCouriers } from "../config/runtimeSettings";
 
 export interface ToolContext {
   session: Session;
@@ -13,6 +14,8 @@ export interface ToolContext {
   whatsapp: WhatsAppClient;
   qrImagePath: string;
   paymentKey?: string;
+  /** The fixed courier, to tell them about a change in an order they already have. */
+  courierChatId?: string;
   /** Who gets the alert when the bot hands a customer over to a person. */
   staffChatIds?: string[];
 }
@@ -46,6 +49,7 @@ const ALL_TOOL_DEFS: ToolDef[] = [
   { name: "cancel_order", description: "Cancela un pedido del cliente que aún NO está en preparación (esperando comprobante o en revisión). order es la posición que muestra get_order_status (1, 2, ...); sin order, cancela el más reciente.", input_schema: { type: "object", properties: { order: { type: "integer", minimum: 1 } } } },
   { name: "reuse_last_delivery", description: "Usa para el pedido actual el nombre y la dirección/ubicación del pedido anterior del cliente. Solo cuando el cliente confirme que es a la misma dirección.", input_schema: { type: "object", properties: {} } },
   { name: "set_delivery_zone", description: "Fija el domicilio cuando el cliente está en uno de los sectores con precio fijo. Ese valor manda sobre el cálculo por distancia y no necesita ubicación.", input_schema: { type: "object", properties: { zone: { type: "string", description: "Nombre del sector tal como aparece en la lista de precio fijo." } }, required: ["zone"] } },
+  { name: "note_cash_bill", description: "Anota con qué billete paga el cliente en efectivo ('devuelta de 50', 'vueltos de 100', 'pago con uno de 50') para que el domiciliario lleve el cambio. Sirve antes y después de confirmar el pedido. NO avisa al equipo.", input_schema: { type: "object", properties: { billCop: { type: "integer", description: "Valor del billete en pesos: 50000, 100000, 20000..." } }, required: ["billCop"] } },
   { name: "pay_cash_instead", description: "Cambia a EFECTIVO un pedido ya confirmado por transferencia que todavía no se ha pagado (el QR no le abrió, se arrepintió). No sirve si ya envió el comprobante.", input_schema: { type: "object", properties: {} } },
   { name: "set_pickup", description: "El cliente pasa a recoger el pedido al local: no se pide ubicación ni dirección y no se cobra domicilio.", input_schema: { type: "object", properties: {} } },
   { name: "summarize_order", description: "Devuelve el resumen del pedido con totales.", input_schema: { type: "object", properties: {} } },
@@ -126,7 +130,7 @@ export async function runTool(
       if (draft.items.length === 0) {
         const open = (await ctx.orders.recentByPhone(ctx.session.phone)).filter((o) => !["delivered", "cancelled", "rejected"].includes(o.status));
         if (open.length) {
-          return { result: "NO se guardó: el pedido del cliente ya está confirmado y no se puede cambiar desde aquí. No digas 'anotado'. Si el dato importa (teléfono, referencia, con cuánto paga, un cambio), pásalo al equipo con escalate_to_staff y dile al cliente que ya le avisaste al equipo. NO pidas ubicación ni hables de domicilio: su pedido sigue igual." };
+          return { result: "NO se guardó: el pedido del cliente ya está confirmado y no se puede cambiar desde aquí. No digas 'anotado'. Si es con cuánto paga ('devuelta de 50'), usa note_cash_bill y NO avises al equipo. Si es otro dato que importa (teléfono, referencia, un cambio), pásalo al equipo con escalate_to_staff y dile al cliente que ya le avisaste al equipo. NO pidas ubicación ni hables de domicilio: su pedido sigue igual." };
         }
       }
       draft.customerName = String(input.name);
@@ -180,6 +184,31 @@ export async function runTool(
       }
       await alertStaff(ctx, `El cliente canceló el pedido #${cancelled.number} (${cop(cancelled.totalCop)}) antes de prepararse`);
       return { result: `Pedido de ${cop(cancelled.totalCop)} cancelado. Confírmaselo al cliente.` };
+    }
+
+    case "note_cash_bill": {
+      const bill = Number(input.billCop);
+      if (!Number.isFinite(bill) || bill < 2000 || bill > 500000) return { result: "Valor de billete no válido: pregunta con qué billete paga." };
+      const note = `Paga con ${cop(bill)}`;
+      if (draft.items.length > 0) {
+        // Still being built: it travels in the address, as the courier and the cashier read it.
+        draft.deliveryAddress = `${(draft.deliveryAddress ?? "").replace(/\.?\s*Paga con \$[\d.]+/i, "").trim()}${draft.deliveryAddress ? ". " : ""}${note}`.trim();
+        ctx.store.save(ctx.session);
+        return { result: `Anotado: ${note}. El domiciliario lleva la devuelta. Sigue con lo que falte del pedido; no avises al equipo.` };
+      }
+      const open = (await ctx.orders.recentByPhone(ctx.session.phone)).filter((o) => ["awaiting_payment", "pending_review", "approved", "ready", "on_the_way"].includes(o.status));
+      const order = open.find((o) => o.paymentMethod === "cash") ?? open[0];
+      if (!order) return { result: "El cliente no tiene un pedido abierto ni uno en curso. Si quiere pedir, toma el pedido y vuelve a usar esta herramienta." };
+      const updated = await ctx.orders.noteCashBill(order, bill);
+      // The courier may already have the order: tell them directly. Best effort (WhatsApp's 24h window).
+      if (["approved", "ready", "on_the_way"].includes(order.status)) {
+        for (const courier of effectiveCouriers(ctx.courierChatId)) {
+          await ctx.whatsapp
+            .sendText(courier, `💵 Pedido #${updated.number} (${updated.customerName}): el cliente paga con ${cop(bill)}. Lleva la devuelta.`)
+            .catch((err) => console.error("Could not tell the courier about the change:", (err as Error).message));
+        }
+      }
+      return { result: `Anotado en el pedido: ${note}. Dile al cliente que el domiciliario lleva la devuelta de ${cop(bill)}. No avises al equipo.` };
     }
 
     case "pay_cash_instead": {
@@ -280,6 +309,13 @@ export async function runTool(
         ? ` Es una ADICIÓN a su pedido anterior${first.kitchenTurn ? ` (turno ${first.kitchenTurn})` : ""}, que todavía no ha salido: ${pickup ? "se entrega junto con ese" : "va en el mismo domicilio y NO se cobra domicilio otra vez"}. Díselo así al cliente: solo paga lo que agregó.`
         : "";
       let order = await ctx.orders.confirm(ctx.session.phone, draft, method, first?.number);
+      // Someone has to hold the first order so both leave together: the shop asked for an alert (29 Dec 2026).
+      if (first) {
+        await alertStaff(
+          ctx,
+          `ADICIÓN al pedido #${first.number}${first.kitchenTurn ? ` (turno ${first.kitchenTurn})` : ""} de ${first.customerName}: ${order.items.map(itemLabel).join(", ")}. Miren si alcanzan a incluirla antes de que salga; no se cobró otro domicilio.`,
+        );
+      }
       const proof = method === "transfer" ? draft.pendingProof : undefined;
       if (proof) order = await ctx.orders.attachProof(order.id, proof.path, proof.check);
       // Keep name and delivery data so the customer's next order can reuse them.

@@ -220,6 +220,7 @@ export class Orchestrator {
         qrImagePath: this.config.qrImagePath,
         paymentKey: this.config.paymentKey,
         staffChatIds: this.config.staffChatIds,
+        courierChatId: this.config.courierChatId,
       };
 
       const toolResults: any[] = [];

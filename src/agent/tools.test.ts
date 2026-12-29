@@ -225,6 +225,7 @@ describe("runTool", () => {
 
   it("joins a second order to one still in the kitchen with no second delivery fee, but not to one that already left", async () => {
     const c = ctx();
+    c.staffChatIds = ["staff-1"];
     const order = async (productId: string) => {
       await runTool("add_item", { productId, quantity: 1 }, c);
       await runTool("set_delivery_zone", { zone: "Filo" }, c);
@@ -237,6 +238,7 @@ describe("runTool", () => {
     expect(first.order.additionOf ?? null).toBeNull();
     const second = await order("coca_cola_1_5");
     expect(second.out.result).toContain("ADICIÓN");
+    expect((c.whatsapp as any).sent.some((m: any) => m.to === "staff-1" && JSON.stringify(m).includes("ADICIÓN al pedido #" + first.order.number))).toBe(true);
     expect(second.order).toMatchObject({ deliveryFeeCop: 0, additionOf: first.order.number });
     expect(second.order.totalCop).toBe(second.order.items[0].unitPriceCop);
     // The first one left with the courier: the next order is its own trip.
@@ -246,6 +248,21 @@ describe("runTool", () => {
     const third = await order("taco_paisa");
     expect(third.order).toMatchObject({ deliveryFeeCop: 4000 });
     expect(third.order.additionOf ?? null).toBeNull();
+  });
+
+  it("notes the bill the customer pays with, before or after confirming, without alerting staff", async () => {
+    const c = ctx();
+    await runTool("add_item", { productId: "taco_mixto", quantity: 1 }, c);
+    await runTool("set_delivery_zone", { zone: "Filo" }, c);
+    await runTool("set_customer_details", { name: "Ana", address: "La mano verde" }, c);
+    await runTool("note_cash_bill", { billCop: 50000 }, c);
+    expect(c.session.draft.deliveryAddress).toBe("La mano verde. Paga con $50.000");
+    const { confirmedOrderId } = await runTool("confirm_order", { paymentMethod: "cash" }, c);
+    const sentBefore = (c.whatsapp as any).sent.length;
+    const out = await runTool("note_cash_bill", { billCop: 100000 }, c);
+    expect(out.result).toContain("No avises al equipo");
+    expect((await c.orders.getById(confirmedOrderId!))?.deliveryAddress).toBe("La mano verde. Paga con $100.000");
+    expect((c.whatsapp as any).sent.length).toBe(sentBefore);
   });
 
   it("attaches a proof that arrived before the order was confirmed", async () => {

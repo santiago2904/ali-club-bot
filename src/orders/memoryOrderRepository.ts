@@ -43,6 +43,12 @@ export class MemoryOrderRepository implements OrderRepository {
     return updated;
   }
 
+  async setDeliveryAddress(id: string, address: string): Promise<Order> {
+    const updated: Order = { ...this.orders.get(id)!, deliveryAddress: address };
+    this.orders.set(id, updated);
+    return updated;
+  }
+
   async setKitchenTurn(id: string, turn: string): Promise<Order> {
     const updated: Order = { ...this.orders.get(id)!, kitchenTurn: turn };
     this.orders.set(id, updated);

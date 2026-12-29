@@ -69,6 +69,10 @@ export class PrismaOrderRepository implements OrderRepository {
     return toOrder((await this.prisma.order.update({ where: { id }, data: { posName, posSession: posSession as object } })) as Row);
   }
 
+  async setDeliveryAddress(id: string, address: string): Promise<Order> {
+    return toOrder((await this.prisma.order.update({ where: { id }, data: { deliveryAddress: address } })) as Row);
+  }
+
   async setKitchenTurn(id: string, turn: string): Promise<Order> {
     return toOrder(await this.prisma.order.update({ where: { id }, data: { kitchenTurn: turn } }));
   }
