@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
 import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
+import { waitEstimate } from "../config/waitEstimate";
 import { findZone, fixedZones, isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { delayText, getMenu, isSoldOut, searchProducts } from "../config/menu";
 import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
@@ -277,7 +278,7 @@ export class StaffController {
           `🛵 Domicilios: ${isDeliveryEnabled(now) ? "ACTIVOS" : resume ? `APAGADOS hasta las ${resume}` : "APAGADOS (domicilio on para activar)"}`,
           `👤 Domiciliarios: ${couriers.length ? couriers.map((c) => `+${c}`).join(", ") : "ninguno (domiciliario <número> para asignar)"}`,
           `🧑‍🍳 Admins extra de hoy: ${extraStaff(now).map((c) => `+${c}`).join(", ") || "ninguno (admin <número> para agregar)"}`,
-          `⏱️ Tiempo estimado: ${waitMinutes(now) ? `unos ${waitMinutes(now)} min` : "sin definir (tiempo 30 para que el bot lo diga)"}`,
+          `⏱️ Tiempo estimado: ${waitMinutes(now) ? `unos ${waitMinutes(now)} min` : waitEstimate(now) ? `aprox. ${waitEstimate(now)!.delivery} min a domicilio y ${waitEstimate(now)!.pickup} para recoger (según la cocina en el sistema; para fijarlo tú: tiempo 40)` : "sin definir (tiempo 30 para que el bot lo diga)"}`,
           `🐢 Demorado hoy: ${getMenu().filter((p) => delayText(p.id, now)).map((p) => p.name).join(", ") || "nada"}`,
           `🚫 Agotado hoy: ${getMenu().filter((p) => isSoldOut(p.id, now)).map((p) => p.name).join(", ") || "nada"}`,
           `⛔ Sectores sin domicilio hoy: ${fixedZones(now).filter((z) => z.off).map((z) => z.name).join(", ") || "ninguno"}`,
