@@ -4,7 +4,7 @@ import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { findZone, fixedZones, isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { delayText, getMenu, isSoldOut, searchProducts } from "../config/menu";
 import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
-import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, posEnabled, removeStaff, setPos, setCouriers, setDelayed, setSoldOut, setWaitMinutes, waitMinutes, setZoneFee, setZoneOff } from "../config/runtimeSettings";
+import { addStaff, deliveryResumeText, effectiveCouriers, extraStaff, posEnabled, removeStaff, setPos, setCouriers, setDelayed, setSoldOut, setWaitMinutes, waitMinutes, setZoneCloseAt, setZoneFee, setZoneOff } from "../config/runtimeSettings";
 import { OrderService } from "../orders/orderService";
 import { SESSION_STORE, type SessionStore } from "../sessions/sessionStore";
 import { LLM_CLIENT, type LlmClient } from "../agent/llmClient";
@@ -26,7 +26,7 @@ export type StaffCommand =
   | { action: "turn"; orderNumber: number; turn: string }
   | { action: "delay"; op: "late" | "ontime" | "list"; query: string; minutes?: number }
   | { action: "stock"; op: "out" | "back" | "list"; query: string }
-  | { action: "zone"; op: "fee" | "off" | "on" | "list"; name: string; feeCop?: number }
+  | { action: "zone"; op: "fee" | "off" | "on" | "list" | "close"; name: string; feeCop?: number; closesAt?: number | null }
   | { action: "wait"; minutes: number | null }
   | { action: "orders" }
   | { action: "help" }
@@ -104,6 +104,17 @@ export function parseStaffCommand(text: string): StaffCommand | null {
     return { action: "stock", op: !query ? "list" : /^(disponible|ya hay)/i.test(stock[1]) ? "back" : "out", query };
   }
   if (ZONES_RE.test(t)) return { action: "zone", op: "list", name: "" };
+  // "sector pandora cierra 9pm": no delivery there every night from that time. "cierra nunca" removes it.
+  const closes = /^sector\s+(.{2,40}?)\s+cierra\s+(?:a\s+las?\s+)?(nunca|off|no|(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.?\s?m\.?|p\.?\s?m\.?)?)$/i.exec(t);
+  if (closes) {
+    if (!closes[3]) return { action: "zone", op: "close", name: closes[1].trim(), closesAt: null };
+    const h = Number(closes[3]);
+    const m = Number(closes[4] ?? 0);
+    if (h > 23 || m > 59) return null;
+    // The shop works afternoons and nights: "9" is 9 p.m. unless they say "am".
+    const pm = closes[5] ? /^p/i.test(closes[5]) : h < 12;
+    return { action: "zone", op: "close", name: closes[1].trim(), closesAt: ((h % 12) + (pm ? 12 : 0)) * 60 + m };
+  }
   const zone = ZONE_RE.exec(t);
   if (zone) {
     const name = zone[1].trim();
@@ -384,8 +395,9 @@ export class StaffController {
       const now = this.config?.now() ?? new Date();
       const money = (n: number) => `$${n.toLocaleString("es-CO")}`;
       if (cmd.op === "list") {
-        const lines = fixedZones(now).map((z) => `• ${z.name}: ${z.off ? "SIN DOMICILIO hoy" : money(z.feeCop)}`);
-        await this.tell(reviewedBy, `🛵 Sectores con precio fijo\n${lines.join("\n")}\n\nCambiar precio: sector <nombre> <precio>\nCerrar por hoy: sector <nombre> off\nAbrir: sector <nombre> on`);
+        const hour = (min: number) => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, "0")} ${min >= 720 ? "p.m." : "a.m."}`;
+        const lines = fixedZones(now).map((z) => `• ${z.name}: ${z.off ? "SIN DOMICILIO ahora" : money(z.feeCop)}${z.closesAt !== undefined ? ` (cierra a las ${hour(z.closesAt)})` : ""}`);
+        await this.tell(reviewedBy, `🛵 Sectores con precio fijo\n${lines.join("\n")}\n\nCambiar precio: sector <nombre> <precio>\nCerrar por hoy: sector <nombre> off\nCerrar todas las noches desde una hora: sector <nombre> cierra 9pm (quitar: sector <nombre> cierra nunca)\nAbrir: sector <nombre> on`);
         return true;
       }
       const zone = findZone(cmd.name, now);
@@ -402,6 +414,17 @@ export class StaffController {
           zone
             ? `🛵 Listo: el domicilio a ${name} pasa de ${money(zone.feeCop)} a ${money(fee)}. Queda así hasta que lo cambies.`
             : `🛵 Sector NUEVO: ${name}, domicilio ${money(fee)}. Si era uno que ya existía con otro nombre, escribe "sectores" para ver la lista.`,
+        );
+        return true;
+      }
+      if (zone && cmd.op === "close") {
+        setZoneCloseAt(zone.name, cmd.closesAt ?? null);
+        const at = cmd.closesAt ?? 0;
+        const text = `${((Math.floor(at / 60) + 11) % 12) + 1}:${String(at % 60).padStart(2, "0")} ${at >= 720 ? "p.m." : "a.m."}`;
+        await this.tell(reviewedBy,
+          cmd.closesAt == null
+            ? `✅ ${zone.name} ya no cierra por hora: tiene domicilio todo el horario.`
+            : `🌙 Listo: todas las noches desde las ${text} no hay domicilio a ${zone.name}; a esos clientes el bot les ofrece recoger. Queda así hasta que lo cambies. Para quitarlo: sector ${zone.name} cierra nunca`,
         );
         return true;
       }

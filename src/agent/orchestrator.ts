@@ -6,7 +6,8 @@ import { OrderService } from "../orders/orderService";
 import { contactLabel, isRealPhone, WHATSAPP_CLIENT, type WhatsAppClient } from "../whatsapp/client";
 import { PROOF_STORAGE, type ProofStorage } from "../storage/proofStorage";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
-import { calcSubtotalCop, isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
+import { calcSubtotalCop, isPickup, itemLabel, mapsLink, type Order, type OrderDraft } from "../domain/order";
+import { isBotEnabled, isBotPaused } from "../bot/botPause";
 import { RECEIPT_CHECKER, describeReceipt, type ReceiptChecker, type ReceiptReading } from "./receiptChecker";
 import { CLOSED_HOURS_CONTACTS, type ClosedHoursContacts } from "../sessions/closedHoursContacts";
 import { buildSystemPrompt } from "./prompt";
@@ -31,6 +32,8 @@ const OUTAGE_NOTICE_EVERY_MS = 10 * 60 * 1000;
 const CLOSED_NOTICE_EVERY_MS = 30 * 60 * 1000;
 /** How far back the bot reads what staff told the customer. */
 const STAFF_CONTEXT_MS = 3 * 60 * 60 * 1000;
+// Silence with an unfinished order before the bot reminds the customer once. 0 turns it off (tests).
+const NUDGE_AFTER_MS = process.env.VITEST ? 0 : 6 * 60_000;
 /** Orders the customer is still waiting on. */
 const ACTIVE_STATUSES: string[] = ["awaiting_payment", "pending_review", "approved", "ready", "on_the_way"];
 
@@ -78,7 +81,50 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * Customers often go quiet with the order half done and it just sits there (admin, 28 Dec 2026).
+   * One reminder after a few minutes of silence, saying exactly what is missing. Only one: no nagging.
+   * lazy: timers live in memory; a restart drops the pending reminders.
+   */
+  private nudges = new Map<string, NodeJS.Timeout>();
+
+  private scheduleNudge(phone: string, session: Session): void {
+    clearTimeout(this.nudges.get(phone));
+    this.nudges.delete(phone);
+    if (session.draft.items.length === 0 || NUDGE_AFTER_MS <= 0) return;
+    const timer = setTimeout(() => void this.nudge(phone).catch((err) => console.error("Nudge failed:", (err as Error).message)), NUDGE_AFTER_MS);
+    timer.unref?.();
+    this.nudges.set(phone, timer);
+  }
+
+  /** What an unfinished order still needs, in the customer's words. */
+  static missingText(draft: OrderDraft): string {
+    if (!draft.zone) return "saber si es a domicilio (y en qué barrio o sector) o si pasas a recoger";
+    if (!draft.customerName) return isPickup(draft) ? "saber a nombre de quién va" : "saber a nombre de quién va y dónde te lo entregamos";
+    if (!isPickup(draft) && !draft.deliveryAddress) return "saber dónde te lo entregamos";
+    return "que me confirmes el pedido y cómo pagas (transferencia o efectivo)";
+  }
+
+  async nudge(phone: string): Promise<boolean> {
+    this.nudges.delete(phone);
+    if (!isBotEnabled() || !this.isOpenFor(phone)) return false;
+    await this.store.load(phone);
+    const session = this.store.get(phone);
+    // Still unfinished, and the last word was the bot's: the customer is the one who went quiet.
+    if (session.draft.items.length === 0 || session.history.at(-1)?.role !== "assistant") return false;
+    // Someone from the shop is talking to them: stay out.
+    const lookup = async (p: string, since: Date) => (await this.whatsapp.lastHumanReplyAt(p, since)) ?? null;
+    if (await isBotPaused(phone, this.config.now(), lookup)) return false;
+    const text = `¿Sigues por ahí? 😊 Para poder cerrar y montar tu pedido solo me falta ${Orchestrator.missingText(session.draft)}.`;
+    await this.whatsapp.sendText(phone, text);
+    session.history.push({ role: "assistant", content: [{ type: "text", text }] });
+    this.store.save(session);
+    return true;
+  }
+
   async handleText(phone: string, text: string, profileName?: string): Promise<string[]> {
+    clearTimeout(this.nudges.get(phone));
+    this.nudges.delete(phone);
     let closedNote = "";
     if (!this.isOpenFor(phone)) {
       // Someone still waiting for an order must not hear "estamos cerrados".
@@ -200,6 +246,7 @@ export class Orchestrator {
     }
 
     this.store.save(session);
+    this.scheduleNudge(phone, session);
     return replies;
   }
 

@@ -32,6 +32,8 @@ export interface RuntimeSettings {
   waitUntil?: number | null;
   /** Sector fees set from the chat: overrides of the built-in sectors and sectors added later. Kept until changed. */
   zoneFees?: Record<string, number>;
+  /** Sectors that stop having delivery every night from a given time: sector → minutes of the day (Colombia). Kept until changed. */
+  zoneCloseAt?: Record<string, number>;
   /** Sectors with no delivery today (rain: the bikes cannot get up there). */
   zonesOff?: string[];
   /** Epoch ms (next midnight) when today's closed sectors open again. */
@@ -79,6 +81,9 @@ export function hydrateSettings(raw: unknown): void {
     next.zoneFees = r.zoneFees as Record<string, number>;
   }
   if (strings(r.zonesOff)) next.zonesOff = r.zonesOff;
+  if (r.zoneCloseAt && typeof r.zoneCloseAt === "object" && Object.values(r.zoneCloseAt).every((v) => typeof v === "number")) {
+    next.zoneCloseAt = r.zoneCloseAt as Record<string, number>;
+  }
   if (typeof r.waitMinutes === "number") next.waitMinutes = r.waitMinutes;
   if (typeof r.waitUntil === "number") next.waitUntil = r.waitUntil;
   if (r.delayed && typeof r.delayed === "object" && Object.values(r.delayed).every((v) => typeof v === "number")) {
@@ -228,6 +233,18 @@ export function setZoneFee(name: string, feeCop: number): void {
 export function zonesOff(now: Date = new Date()): string[] {
   if (!state.zonesOff || !state.zonesOffUntil || now.getTime() >= state.zonesOffUntil) return [];
   return state.zonesOff;
+}
+
+export function zoneCloseAt(): Record<string, number> {
+  return state.zoneCloseAt ?? {};
+}
+
+/** `minutes` = minutes of the day from which the sector has no delivery; null removes the rule. */
+export function setZoneCloseAt(name: string, minutes: number | null): void {
+  const next = { ...zoneCloseAt() };
+  if (minutes === null) delete next[name];
+  else next[name] = minutes;
+  update({ zoneCloseAt: next });
 }
 
 export function setZoneOff(name: string, off: boolean, now: Date = new Date()): void {

@@ -1,3 +1,8 @@
+import { fixedZones } from "./delivery";
+import { resetSettings, setWaitMinutes, setZoneCloseAt } from "./runtimeSettings";
+import { setKitchenMinutes, waitEstimate } from "./waitEstimate";
+import { parseStaffCommand } from "../staff/control";
+import { buildSystemPrompt } from "../agent/prompt";
 import { describe, it, expect } from "vitest";
 import { FIXED_ZONES, findZone, fixedZoneFee, haversineKm, quoteDelivery, STORE_LOCATION } from "./delivery";
 
@@ -46,5 +51,38 @@ describe("delivery", () => {
     // ~El Poblado, far from San Javier (Laureles is also out per the business)
     const q = quoteDelivery({ lat: 6.2087, lng: -75.5674 });
     expect(q.covered).toBe(false);
+  });
+});
+
+describe("sectors that close at night and the time told to customers", () => {
+  it("closes a sector every night from the hour staff set, until the next day's service", () => {
+    resetSettings();
+    expect(parseStaffCommand("sector pandora cierra 9pm")).toEqual({ action: "zone", op: "close", name: "pandora", closesAt: 21 * 60 });
+    expect(parseStaffCommand("sector pandora cierra a las 9:30")).toMatchObject({ closesAt: 21 * 60 + 30 });
+    expect(parseStaffCommand("sector pandora cierra nunca")).toMatchObject({ closesAt: null });
+    setZoneCloseAt("Pandora", 21 * 60);
+    const at = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 29, h + 5, m));
+    const off = (d: Date) => fixedZones(d).find((z) => z.name === "Pandora")?.off;
+    expect(off(at(20, 59))).toBe(false);
+    expect(off(at(21))).toBe(true);
+    expect(off(at(25))).toBe(true); // 1 a.m.
+    expect(off(at(17))).toBe(false);
+    setZoneCloseAt("Pandora", null);
+    expect(off(at(22))).toBe(false);
+  });
+
+  it("tells about 20 minutes over the kitchen's time for delivery, unless staff gave their own number", () => {
+    resetSettings();
+    const now = new Date();
+    setKitchenMinutes(null, now);
+    expect(waitEstimate(now)).toBeNull();
+    setKitchenMinutes(19, now);
+    expect(waitEstimate(now)).toEqual({ pickup: 19, delivery: 39, source: "kitchen" });
+    expect(waitEstimate(new Date(now.getTime() + 20 * 60_000))).toBeNull();
+    setWaitMinutes(50, now);
+    expect(waitEstimate(now)).toMatchObject({ delivery: 50, source: "staff" });
+    expect(buildSystemPrompt(now)).toContain("APROXIMADAMENTE 50 minutos");
+    resetSettings();
+    setKitchenMinutes(null, now);
   });
 });

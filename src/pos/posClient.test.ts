@@ -109,3 +109,15 @@ describe("PosClient", () => {
     expect(b.calls[0].url).toContain("securetoken");
   });
 });
+
+describe("kitchen time", () => {
+  const doc = (fields: Record<string, unknown>) => json(200, { name: "x/tiempos/actual", fields: (toFirestore(fields) as any).mapValue.fields });
+  it("gives the kitchen's minutes, what is normal when the figure is stale, and nothing when there is none", async () => {
+    const fresh = fakeHttp([doc({ minutos: 19, normal: 12, actualizado: new Date(now.getTime() - 5 * 60_000).toISOString() })]);
+    expect((await new PosClient(cfg, fresh.http, () => now).kitchenMinutes(session())).minutes).toBe(19);
+    const stale = fakeHttp([doc({ minutos: 19, normal: 12, actualizado: new Date(now.getTime() - 3 * 3600_000).toISOString() })]);
+    expect((await new PosClient(cfg, stale.http, () => now).kitchenMinutes(session())).minutes).toBe(12);
+    const none = fakeHttp([json(404, {})]);
+    expect((await new PosClient(cfg, none.http, () => now).kitchenMinutes(session())).minutes).toBeNull();
+  });
+});

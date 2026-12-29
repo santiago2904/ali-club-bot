@@ -221,6 +221,21 @@ export class PosClient {
     return { name: ((await out.res.json()) as { name?: string }).name ?? name, session: out.session };
   }
 
+  /**
+   * The kitchen's typical minutes right now (guide 8.1). null when the point of sale has no reliable figure.
+   * Stale data (over 30 min) falls back to what is normal for the last days.
+   */
+  async kitchenMinutes(session: PosSession): Promise<{ minutes: number | null; session: PosSession }> {
+    const url = `${this.base}/empresas/${this.cfg.company}/sedes/${this.cfg.sede}/tiempos/actual`;
+    const out = await this.authed(session, (t) => this.http(url, { headers: { Authorization: `Bearer ${t}` } }));
+    if (out.res.status === 404) return { minutes: null, session: out.session };
+    if (!out.res.ok) throw new PosError(out.res.status, "Could not read the kitchen time from the point of sale");
+    const d = docToObject<{ minutos?: number | null; normal?: number | null; actualizado?: string | null }>((await out.res.json()) as any);
+    const fresh = d.actualizado ? this.now().getTime() - new Date(d.actualizado).getTime() <= 30 * 60_000 : false;
+    const minutes = fresh ? d.minutos ?? d.normal : d.normal;
+    return { minutes: typeof minutes === "number" && minutes > 0 ? minutes : null, session: out.session };
+  }
+
   async orderState(session: PosSession, name: string): Promise<{ state: PosOrderState; session: PosSession }> {
     const out = await this.authed(session, (t) => this.http(`https://firestore.googleapis.com/v1/${name}`, { headers: { Authorization: `Bearer ${t}` } }));
     if (!out.res.ok) throw new PosError(out.res.status, "Could not read the order from the point of sale");

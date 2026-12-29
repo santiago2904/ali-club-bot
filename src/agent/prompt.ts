@@ -1,6 +1,7 @@
 import { hoursText } from "../config/businessHours";
 import { fixedZones, isDeliveryEnabled, STORE_ADDRESS, STORE_MAP_URL } from "../config/delivery";
-import { deliveryResumeText, waitMinutes } from "../config/runtimeSettings";
+import { deliveryResumeText } from "../config/runtimeSettings";
+import { waitEstimate } from "../config/waitEstimate";
 
 const fixedZonesText = (now: Date): string => {
   const open = fixedZones(now).filter((z) => !z.off);
@@ -21,7 +22,7 @@ const options = (list: string[]) =>
 
 export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: string; hiddenPhone?: boolean } = {}): string {
   const resume = deliveryResumeText(now);
-  const wait = waitMinutes(now);
+  const wait = waitEstimate(now);
   const closed = fixedZones(now).filter((z) => z.off).map((z) => z.name);
   const late = getMenu().filter((p) => delayText(p.id, now)).map((p) => `${p.name} (${delayText(p.id, now)})`);
   const out = getMenu().filter((p) => isSoldOut(p.id, now)).map((p) => p.name);
@@ -108,7 +109,7 @@ export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: s
     `     ${fixedZonesText(now)}.`,
     ...(closed.length
       ? [
-          `     HOY NO HAY DOMICILIO a: ${closed.join(", ")} (las motos no están subiendo). Si el cliente está en uno de`,
+          `     HOY NO HAY DOMICILIO a: ${closed.join(", ")} (por lluvia o porque a esta hora ya no subimos hasta allá). Si el cliente está en uno de`,
           "     esos sectores, díselo con amabilidad y ofrécele pasar a recoger al local (set_pickup); no pidas ubicación.",
         ]
       : []),
@@ -265,10 +266,13 @@ export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: s
     "  está hablando de otra cosa; recuérdalo una sola vez, en una línea.",
     ...(wait
       ? [
-          `- TIEMPO ESTIMADO HOY (lo dio el local): unos ${wait} minutos desde que el local confirma el pedido${" "}`,
-          "  (un poco más si es a domicilio lejos). Si preguntan cuánto se demora, ANTES o DESPUÉS de pedir, díselo tú",
-          "  ('se está demorando unos " + wait + " minutos') y NO avises al equipo por eso. Solo usa escalate_to_staff por",
-          "  demora cuando get_order_status muestre que el pedido ya lleva MÁS de ese tiempo, o si el cliente reclama.",
+          `- TIEMPO ESTIMADO AHORA (${wait.source === "kitchen" ? "lo reporta la cocina" : "lo dio el local"}): a domicilio APROXIMADAMENTE ${wait.delivery} minutos y para`,
+          `  recoger APROXIMADAMENTE ${wait.pickup} minutos, contados desde que el local confirma el pedido. Si preguntan cuánto`,
+          "  se demora, ANTES o DESPUÉS de pedir, respóndelo TÚ con la palabra 'aproximadamente' y sin prometer hora exacta:",
+          `  'Se está demorando aproximadamente ${wait.delivery} minutos; cuando salga, el domiciliario se comunica contigo para`,
+          `  la entrega' (si recoge: 'aproximadamente ${wait.pickup} minutos y te avisamos cuando esté listo').`,
+          "  NO avises al equipo por preguntas de tiempo. Solo usa escalate_to_staff por demora cuando get_order_status",
+          "  muestre que el pedido ya lleva MÁS de ese tiempo y el cliente reclama.",
           "  Si el pedido sigue esperando el comprobante o en revisión, acláralo: el tiempo corre desde que se confirma.",
         ]
       : []),

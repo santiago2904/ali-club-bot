@@ -5,6 +5,7 @@ import { isPickup, type Order } from "../domain/order";
 import { PosClient, type PosMenu, type PosSession } from "./posClient";
 import { buildPosOrder } from "./posOrder";
 import { posEnabled } from "../config/runtimeSettings";
+import { setKitchenMinutes } from "../config/waitEstimate";
 
 export const POS_CLIENT = Symbol("PosClient");
 
@@ -28,6 +29,8 @@ export class PosSync implements OnModuleInit, OnModuleDestroy {
   private running = false;
   private menu?: { value: PosMenu; at: number };
   private ticks = 0;
+  /** A session of its own to read the kitchen time; orders use one each. */
+  private reader?: PosSession;
   private readonly logger = new Logger(PosSync.name);
 
   constructor(
@@ -61,6 +64,8 @@ export class PosSync implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       const slow = this.ticks++ % 2 === 0;
+      // Every 3 minutes, as the guide asks: the kitchen time the bot tells customers who ask how long.
+      if (this.ticks % 6 === 1) await this.readKitchenTime();
       for (const order of await this.orders.openOrders(3)) {
         const age = (this.now() - order.createdAt.getTime()) / 60_000;
         try {
@@ -76,6 +81,16 @@ export class PosSync implements OnModuleInit, OnModuleDestroy {
       }
     } finally {
       this.running = false;
+    }
+  }
+
+  private async readKitchenTime(): Promise<void> {
+    try {
+      const out = await this.pos!.kitchenMinutes(this.reader ?? (await this.pos!.createSession()));
+      this.reader = out.session;
+      setKitchenMinutes(out.minutes, new Date(this.now()));
+    } catch (err) {
+      this.logger.warn(`Could not read the kitchen time: ${(err as Error).message}`);
     }
   }
 

@@ -616,3 +616,20 @@ describe("Orchestrator voice notes", () => {
   });
 });
 
+describe("reminder for an order left half done", () => {
+  it("says once what is missing, and stays quiet when there is nothing to close or the customer spoke last", async () => {
+    const { orch, store, whatsapp } = build(new ScriptedLlm([]));
+    expect(await orch.nudge("57300")).toBe(false);
+    const session = store.get("57300");
+    session.draft.items.push({ productId: "taco_mixto", name: "Taco mixto", quantity: 1, unitPriceCop: 15000 });
+    session.history.push({ role: "user", content: [{ type: "text", text: "un taco mixto" }] });
+    expect(await orch.nudge("57300")).toBe(false);
+    session.history.push({ role: "assistant", content: [{ type: "text", text: "¿Es a domicilio o recoges?" }] });
+    expect(await orch.nudge("57300")).toBe(true);
+    expect(whatsapp.sent.at(-1)).toMatchObject({ to: "57300", text: expect.stringContaining("Para poder cerrar y montar tu pedido solo me falta saber si es a domicilio") });
+    session.draft.zone = "Sector Filo";
+    session.draft.customerName = "Ana";
+    session.draft.deliveryAddress = "La mano verde";
+    expect(Orchestrator.missingText(session.draft)).toContain("cómo pagas");
+  });
+});

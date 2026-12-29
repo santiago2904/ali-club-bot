@@ -4,7 +4,7 @@ import type { Session, SessionStore } from "../sessions/sessionStore";
 import { contactLabel, type WhatsAppClient } from "../whatsapp/client";
 import { calcSubtotalCop, calcTotalCop, emptyDraft, isPickup, PICKUP_ADDRESS, PICKUP_ZONE, itemLabel, statusText, type PaymentMethod } from "../domain/order";
 import { findZone, fixedZoneLabel, isDeliveryEnabled } from "../config/delivery";
-import { waitMinutes } from "../config/runtimeSettings";
+import { waitEstimate } from "../config/waitEstimate";
 
 export interface ToolContext {
   session: Session;
@@ -153,8 +153,8 @@ export async function runTool(
       return {
         result: [
           ...lines,
-          waitMinutes()
-            ? `Tiempo estimado que dio el local hoy: unos ${waitMinutes()} minutos desde que se confirma. Úsalo para responder; avisa al equipo solo si el pedido ya lleva más que eso.`
+          waitEstimate()
+            ? `Tiempo estimado ahora, desde que se confirma: aproximadamente ${waitEstimate()!.delivery} minutos a domicilio (${waitEstimate()!.pickup} para recoger). Respóndelo tú con la palabra "aproximadamente"; avisa al equipo solo si el pedido ya lleva más que eso y el cliente reclama.`
             : "No inventes tiempos de entrega: si pregunta cuánto falta y no lo sabes, dile que le consultas al local.",
         ].join("\n"),
       };

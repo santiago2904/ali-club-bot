@@ -1,4 +1,4 @@
-import { deliveryEnabledAt, setDelivery, zoneFees, zonesOff } from "./runtimeSettings";
+import { deliveryEnabledAt, setDelivery, zoneCloseAt, zoneFees, zonesOff } from "./runtimeSettings";
 
 // Store pin: ALI CLUB, San Javier, Medellín (from Google Maps).
 export const STORE_LOCATION = { lat: 6.2514348, lng: -75.621668 };
@@ -64,7 +64,14 @@ export const FIXED_ZONES: { name: string; feeCop: number; hint?: string }[] = [
 
 const FIXED_ZONE_PREFIX = "Sector ";
 
-export interface Zone { name: string; feeCop: number; hint?: string; off: boolean }
+export interface Zone { name: string; feeCop: number; hint?: string; off: boolean; closesAt?: number }
+
+/** Minutes of the day in Colombia (UTC-5, no daylight saving). */
+export const colombiaMinutes = (now: Date): number => (((now.getUTCHours() + 19) % 24) * 60) + now.getUTCMinutes();
+
+/** A sector that closes at 9 p.m. stays closed through the small hours, until the next day's service. */
+export const closedByHour = (closesAt: number | undefined, now: Date): boolean =>
+  closesAt !== undefined && (colombiaMinutes(now) >= closesAt || colombiaMinutes(now) < 6 * 60);
 
 /** Built-in sectors with staff's changes on top: new fees, sectors added from the chat, sectors closed today. */
 export function fixedZones(now: Date = new Date()): Zone[] {
@@ -74,7 +81,12 @@ export function fixedZones(now: Date = new Date()): Zone[] {
   const added = Object.keys(fees)
     .filter((name) => !FIXED_ZONES.some((z) => z.name === name))
     .map((name) => ({ name, feeCop: fees[name] }));
-  return [...builtIn, ...added].map((z) => ({ ...z, off: off.includes(z.name) }));
+  const close = zoneCloseAt();
+  return [...builtIn, ...added].map((z) => ({
+    ...z,
+    off: off.includes(z.name) || closedByHour(close[z.name], now),
+    ...(close[z.name] !== undefined ? { closesAt: close[z.name] } : {}),
+  }));
 }
 
 /** "la independencia", "INDEPENDENCIA" and "Independencia 2" should all find the same sector. */
