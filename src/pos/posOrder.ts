@@ -111,7 +111,11 @@ export function buildPosOrder(order: Order, menu: PosMenu): { input: PosOrderInp
   // "Cra 1 # 2-3. Paga con $50.000": the bill the customer pays with travels in the address.
   const bill = order.paymentMethod === "cash" ? Number(/paga con \$?\s*([\d.]+)/i.exec(order.deliveryAddress)?.[1]?.replace(/\./g, "")) : NaN;
   // The ticket is for the kitchen and the courier: only what is missing from it goes in the note.
-  const nota = unmatched.length ? `FALTA AGREGAR (no está en el sistema): ${unmatched.join("; ")}` : "";
+  const nota = [
+    // The cashier can still edit the first order while it is in the kitchen: this one is to be added to it.
+    ...(order.additionOf ? [`ADICIÓN al pedido ${String(order.additionOf % 10000).padStart(4, "0")} del mismo cliente: va junto, NO cobrar otro domicilio`] : []),
+    ...(unmatched.length ? [`FALTA AGREGAR (no está en el sistema): ${unmatched.join("; ")}`] : []),
+  ].join(" · ");
   return {
     unmatched,
     input: {

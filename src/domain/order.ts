@@ -69,6 +69,8 @@ export interface Order {
   reviewedAt: Date | null;
   /** Turn the kitchen's point of sale gave this order; it is the number staff calls out, not `number`. */
   kitchenTurn?: string | null;
+  /** Number of the customer's earlier order, still in the kitchen, that this one adds to: same trip, no second delivery fee. */
+  additionOf?: number | null;
   /** Path of this order in the point of sale, once it was sent there. */
   posName?: string | null;
   /** Point of sale session that created it; only that session can read its state back. */

@@ -15,6 +15,7 @@ export interface CreateOrderInput {
   totalCop: number;
   paymentMethod: PaymentMethod;
   status: OrderStatus;
+  additionOf?: number | null;
 }
 
 export interface OrderRepository {

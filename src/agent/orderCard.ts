@@ -19,6 +19,7 @@ export function staffOrderCard(order: Order): string {
   const fee = pickup ? "" : ` (domicilio ${cop(order.deliveryFeeCop)})`;
   return [
     `🔔 *Pedido #${order.number}* · por revisar`,
+    ...(order.additionOf ? [`➕ *ADICIÓN al pedido #${order.additionOf}*: va junto con ese, sin cobrar otro domicilio`] : []),
     "",
     `👤 ${order.customerName} · ${contactLabel(order.customerPhone)}`,
     ...where,

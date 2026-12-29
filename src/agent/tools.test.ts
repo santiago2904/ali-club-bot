@@ -223,6 +223,31 @@ describe("runTool", () => {
     expect((await runTool("pay_cash_instead", {}, c)).result).toContain("escalate_to_staff");
   });
 
+  it("joins a second order to one still in the kitchen with no second delivery fee, but not to one that already left", async () => {
+    const c = ctx();
+    const order = async (productId: string) => {
+      await runTool("add_item", { productId, quantity: 1 }, c);
+      await runTool("set_delivery_zone", { zone: "Filo" }, c);
+      await runTool("set_customer_details", { name: "Ana", address: "La mano verde" }, c);
+      const out = await runTool("confirm_order", { paymentMethod: "cash" }, c);
+      return { out, order: (await c.orders.getById(out.confirmedOrderId!))! };
+    };
+    const first = await order("taco_mixto");
+    expect(first.order).toMatchObject({ deliveryFeeCop: 4000, totalCop: 19000 });
+    expect(first.order.additionOf ?? null).toBeNull();
+    const second = await order("coca_cola_1_5");
+    expect(second.out.result).toContain("ADICIÓN");
+    expect(second.order).toMatchObject({ deliveryFeeCop: 0, additionOf: first.order.number });
+    expect(second.order.totalCop).toBe(second.order.items[0].unitPriceCop);
+    // The first one left with the courier: the next order is its own trip.
+    await c.orders.review(first.order.id, "approved", "staff");
+    await c.orders.markOnTheWay(first.order.id, "staff");
+    await c.orders.review(second.order.id, "rejected", "staff");
+    const third = await order("taco_paisa");
+    expect(third.order).toMatchObject({ deliveryFeeCop: 4000 });
+    expect(third.order.additionOf ?? null).toBeNull();
+  });
+
   it("attaches a proof that arrived before the order was confirmed", async () => {
     const c = ctx();
     await runTool("add_item", { productId: "taco_mixto", quantity: 1 }, c);

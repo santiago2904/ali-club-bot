@@ -241,6 +241,9 @@ export async function runTool(
 
     case "summarize_order": {
       if (draft.items.length === 0) return { result: "El pedido está vacío." };
+      // An order of theirs that has not left yet: this one rides with it, so the summary already shows no second fee.
+      const joins = draft.zone ? await ctx.orders.joinable(ctx.session.phone, draft) : null;
+      if (joins && !isPickup(draft)) draft.deliveryFeeCop = 0;
       const subtotal = calcSubtotalCop(draft.items);
       const total = calcTotalCop(subtotal, draft.deliveryFeeCop);
       const lines = draft.items.map((i) => `- ${itemLabel(i)} — ${cop(i.unitPriceCop)} c/u [productId: ${i.productId}]`);
@@ -249,7 +252,7 @@ export async function runTool(
           "Resumen del pedido:",
           ...lines,
           `Subtotal: ${cop(subtotal)}`,
-          ...(isPickup(draft) ? [] : [`Domicilio: ${cop(draft.deliveryFeeCop)}`]),
+          ...(isPickup(draft) ? [] : [`Domicilio: ${cop(draft.deliveryFeeCop)}${joins ? " (va con su pedido anterior, que aún no ha salido: no se cobra otro domicilio; díselo)" : ""}`]),
           `Total: ${cop(total)}`,
           draft.customerName ? `Cliente: ${draft.customerName}` : "Falta nombre",
           isPickup(draft) ? "Entrega: Recoge en el local" : draft.deliveryAddress ? `Dirección: ${draft.deliveryAddress}` : "Falta dirección",
@@ -270,7 +273,13 @@ export async function runTool(
 
       const method = input.paymentMethod as PaymentMethod;
       const pickup = isPickup(draft);
-      let order = await ctx.orders.confirm(ctx.session.phone, draft, method);
+      // More food for an order that has not left yet: same trip, so the customer pays only what was added.
+      const first = await ctx.orders.joinable(ctx.session.phone, draft);
+      if (first && !pickup) draft.deliveryFeeCop = 0;
+      const addition = first
+        ? ` Es una ADICIÓN a su pedido anterior${first.kitchenTurn ? ` (turno ${first.kitchenTurn})` : ""}, que todavía no ha salido: ${pickup ? "se entrega junto con ese" : "va en el mismo domicilio y NO se cobra domicilio otra vez"}. Díselo así al cliente: solo paga lo que agregó.`
+        : "";
+      let order = await ctx.orders.confirm(ctx.session.phone, draft, method, first?.number);
       const proof = method === "transfer" ? draft.pendingProof : undefined;
       if (proof) order = await ctx.orders.attachProof(order.id, proof.path, proof.check);
       // Keep name and delivery data so the customer's next order can reuse them.
@@ -280,20 +289,20 @@ export async function runTool(
       const total = cop(order.totalCop);
       if (proof) {
         return {
-          result: `Pedido creado por ${total}${pickup ? " (el cliente recoge en el local)" : ""}. El comprobante que el cliente envió antes YA quedó adjunto y el pago está en revisión del local. NO envíes el QR; dile que el local revisa el pago y le confirma.`,
+          result: `Pedido creado por ${total}${pickup ? " (el cliente recoge en el local)" : ""}.${addition} El comprobante que el cliente envió antes YA quedó adjunto y el pago está en revisión del local. NO envíes el QR; dile que el local revisa el pago y le confirma.`,
           confirmedOrderId: order.id,
         };
       }
       if (method === "transfer") {
         return {
-          result: `Pedido creado por ${total}${pickup ? " (el cliente recoge en el local)" : ""}. Pago por transferencia: envía el QR (send_qr).`,
+          result: `Pedido creado por ${total}${pickup ? " (el cliente recoge en el local)" : ""}.${addition} Pago por transferencia: envía el QR (send_qr).`,
           confirmedOrderId: order.id,
         };
       }
       return {
         result: pickup
-          ? `Pedido creado por ${total}. El cliente recoge en el local y paga en efectivo al recoger. Queda pendiente de confirmación del local; dile que le avisan cuando esté listo.`
-          : `Pedido creado por ${total}. Pago en efectivo contra entrega. Queda pendiente de confirmación del local.`,
+          ? `Pedido creado por ${total}.${addition} El cliente recoge en el local y paga en efectivo al recoger. Queda pendiente de confirmación del local; dile que le avisan cuando esté listo.`
+          : `Pedido creado por ${total}.${addition} Pago en efectivo contra entrega. Queda pendiente de confirmación del local.`,
         confirmedOrderId: order.id,
       };
     }

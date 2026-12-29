@@ -7,7 +7,7 @@ type Row = {
   id: string; number: number; customerPhone: string; customerName: string; items: unknown;
   deliveryAddress: string; zone: string; deliveryLat: number | null; deliveryLng: number | null; deliveryFeeCop: number; subtotalCop: number;
   totalCop: number; paymentMethod: string; proofImagePath: string | null; proofCheck: string | null; status: string;
-  createdAt: Date; reviewedBy: string | null; reviewedAt: Date | null; kitchenTurn?: string | null; posName?: string | null; posSession?: unknown;
+  createdAt: Date; reviewedBy: string | null; reviewedAt: Date | null; kitchenTurn?: string | null; additionOf?: number | null; posName?: string | null; posSession?: unknown;
 };
 
 function toOrder(row: Row): Order {
@@ -32,6 +32,7 @@ function toOrder(row: Row): Order {
     reviewedBy: row.reviewedBy,
     reviewedAt: row.reviewedAt,
     kitchenTurn: row.kitchenTurn ?? null,
+    additionOf: row.additionOf ?? null,
     posName: row.posName ?? null,
     posSession: row.posSession ?? null,
   };

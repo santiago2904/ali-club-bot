@@ -9,7 +9,17 @@ import { ORDER_REPOSITORY, type CreateOrderInput, type OrderRepository } from ".
 export class OrderService {
   constructor(@Inject(ORDER_REPOSITORY) private repo: OrderRepository) {}
 
-  async confirm(phone: string, draft: OrderDraft, paymentMethod: PaymentMethod): Promise<Order> {
+  /**
+   * The customer's order that a new one can still join: accepted or waiting for the shop, same place, not out yet.
+   * Once it left with the courier there is nothing to join and the new one is a separate order.
+   */
+  async joinable(phone: string, draft: OrderDraft): Promise<Order | null> {
+    const open = (await this.repo.findByPhoneSince(phone, new Date(Date.now() - 3 * 3_600_000)))
+      .filter((o) => ["pending_review", "approved", "ready"].includes(o.status) && o.zone === draft.zone && !o.additionOf);
+    return open.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null;
+  }
+
+  async confirm(phone: string, draft: OrderDraft, paymentMethod: PaymentMethod, additionOf?: number): Promise<Order> {
     if (draft.items.length === 0) throw new Error("Draft has no items");
     if (!draft.customerName) throw new Error("Missing customer name");
     if (!draft.deliveryAddress) throw new Error("Missing delivery address");
@@ -32,6 +42,7 @@ export class OrderService {
       totalCop,
       paymentMethod,
       status,
+      ...(additionOf ? { additionOf } : {}),
     };
     return this.repo.create(input);
   }

@@ -30,6 +30,7 @@ model Order {
   kitchenTurn     String?
   posName         String?
   posSession      Json?
+  additionOf      Int?
 }
 
 model Conversation {
