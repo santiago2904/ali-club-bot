@@ -225,6 +225,10 @@ export class StaffController {
   /** Quick-reply buttons from the staff template: "proof:<number>" or "approve:<number>". */
   async handleButton(payload: string, reviewedBy: string): Promise<void> {
     const [action, num] = payload.split(":");
+    if (action === "onway" || action === "delivered") {
+      await this.handle(`${action === "onway" ? "salio" : "entregado"} #${num}`, reviewedBy);
+      return;
+    }
     if (action === "approve") {
       await this.handle(`aprobar #${num}`, reviewedBy);
       return;
@@ -651,7 +655,7 @@ export class StaffController {
     const failed: string[] = [];
     for (const courier of couriers) {
       try {
-        await this.whatsapp.sendTemplate(courier, "domicilio_asignado", [
+        const params = [
           order.kitchenTurn ? `${order.number} · TURNO COCINA ${order.kitchenTurn}` : String(order.number),
           order.customerName,
           contactLabel(order.customerPhone),
@@ -659,7 +663,15 @@ export class StaffController {
           mapsLink(order),
           order.items.map(itemLabel).join(", "),
           charge,
-        ]);
+        ];
+        try {
+          // Two buttons, nothing to type: "Llevar pedido" tells the customer it is on its way, "Entregado" closes it.
+          await this.whatsapp.sendTemplate(courier, "domicilio_con_botones", params, [`onway:${order.number}`, `delivered:${order.number}`]);
+        } catch (err) {
+          // e.g. the template with buttons is not approved yet: the plain one still works ("llevo" / "entregado #N").
+          console.error("Courier template with buttons failed, using the plain one:", (err as Error).message);
+          await this.whatsapp.sendTemplate(courier, "domicilio_asignado", params);
+        }
         ok.push(courier);
       } catch (err) {
         console.error(`Courier notification to ${courier} failed for #${order.number}:`, (err as Error).message);

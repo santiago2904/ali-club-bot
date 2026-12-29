@@ -195,7 +195,7 @@ describe("courier of the day and delivery hours", () => {
     await ctrl.handle("domiciliarios 3001234567, 3019876543", "cocina");
     const order = await orders.confirm("57300", draft(), "cash");
     await ctrl.handle(`aprobar #${order.number}`, "cocina");
-    expect(wa.sent.filter((m) => m.kind === "template" && m.name === "domicilio_asignado").map((m) => m.to)).toEqual(["573001234567", "573019876543"]);
+    expect(wa.sent.filter((m) => m.kind === "template" && m.name === "domicilio_con_botones").map((m) => m.to)).toEqual(["573001234567", "573019876543"]);
     const note = wa.sent.filter((m) => m.to === "cocina").pop();
     expect(note && note.kind === "text" && note.text).toContain("2 domiciliarios");
     expect(effectiveCouriers(undefined, new Date(2026, 11, 16, 19, 0))).toEqual(["573001234567", "573019876543"]);
@@ -267,7 +267,8 @@ describe("StaffController buttons and courier", () => {
     const tpl = wa.sent.find((m) => m.kind === "template");
     expect(tpl?.to).toBe("courier-1");
     if (tpl?.kind === "template") {
-      expect(tpl.name).toBe("domicilio_asignado");
+      expect(tpl.name).toBe("domicilio_con_botones");
+      if (tpl.kind === "template") expect(tpl.buttonPayloads).toEqual([`onway:${order.number}`, `delivered:${order.number}`]);
       expect(tpl.bodyParams).toContain("Cobrar $37.000 en efectivo");
     }
     expect(wa.sent.some((m) => m.to === "staff-1" && m.kind === "text" && m.text.includes("domiciliario"))).toBe(true);

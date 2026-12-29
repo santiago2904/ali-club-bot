@@ -78,6 +78,10 @@ export class WebhookController {
             if (said && (await this.staff.handleNatural(said, msg.from))) return;
           } else if (effectiveCouriers(this.config.courierChatId, this.config.now()).includes(msg.from)) {
             // The courier can only report a delivery; today's courier is never taken for a customer.
+            if (msg.kind === "button" && /^(onway|delivered):\d+$/.test(msg.payload)) {
+              await this.staff.handleButton(msg.payload, msg.from);
+              return;
+            }
             if (msg.kind === "text" && ["delivered", "onway"].includes(parseStaffCommand(msg.text)?.action ?? "")) {
               await this.staff.handle(msg.text, msg.from);
             } else if (msg.kind === "text" && /^\s*(ya\s+)?(lo\s+)?(llevo|voy|sal[ií]|saliendo|en camino|voy en camino)\b/i.test(msg.text)) {
