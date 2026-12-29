@@ -31,7 +31,10 @@ describe("delivery", () => {
     expect(fixedZoneFee("Santa Mónica")).toBe(7000);
     expect(fixedZoneFee("Laureles")).toBeUndefined();
     expect(fixedZoneFee("Pandora")).toBe(5000);
-    expect(FIXED_ZONES.length).toBe(28);
+    expect(FIXED_ZONES.length).toBe(29);
+    expect(findZone("la cancha del salado")?.feeCop).toBe(4000);
+    expect(findZone("cancha del salado")?.name).toBe("Cancha del Salado");
+    expect(findZone("el salado")?.feeCop).toBe(6000);
     expect(findZone("por la iglesia del salado")?.feeCop).toBe(5000);
     expect(findZone("salado")?.feeCop).toBe(6000);
     expect(findZone("el reversadero del depósito")?.name).toBe("Reversadero del Depósito");

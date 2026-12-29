@@ -56,6 +56,8 @@ export const FIXED_ZONES: { name: string; feeCop: number; hint?: string }[] = [
   { name: "Donde Parra", feeCop: 4000 },
   { name: "Base de los Soldados", feeCop: 5000 },
   { name: "Iglesia del Salado", feeCop: 5000 },
+  // Not the same as Salado ($6.000): admin, 29 Dec 2026.
+  { name: "Cancha del Salado", feeCop: 4000 },
   { name: "El Depósito", feeCop: 6000 },
   { name: "Reversadero del Depósito", feeCop: 6000 },
 ];
