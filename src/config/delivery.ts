@@ -71,7 +71,31 @@ export const colombiaMinutes = (now: Date): number => (((now.getUTCHours() + 19)
 
 /** A sector that closes at 9 p.m. stays closed through the small hours, until the next day's service. */
 export const closedByHour = (closesAt: number | undefined, now: Date): boolean =>
-  closesAt !== undefined && (colombiaMinutes(now) >= closesAt || colombiaMinutes(now) < 6 * 60);
+  closesAt !== undefined && closesAt >= 0 && (colombiaMinutes(now) >= closesAt || colombiaMinutes(now) < 6 * 60);
+
+// Places the couriers do not go to at night (owner, 29 Dec 2026): from 7:30 p.m. on weekdays, 7:00 p.m. on
+// Saturdays and Sundays. Santa Lucía has no fixed fee (it is quoted by distance), so it is only a name here.
+export const NIGHT_CLOSED = ["Nariño", "Santa Mónica", "Santa Lucía"];
+const NIGHT_CLOSE = { weekday: 19 * 60 + 30, weekend: 19 * 60 };
+// A night's service runs past midnight: 1 a.m. on Monday still belongs to Sunday's night.
+const serviceDay = (now: Date): number => new Date(now.getTime() - (5 + 6) * 3_600_000).getUTCDay();
+
+/** From which minute of the day a place has no delivery tonight. Staff's own hour wins; -1 = staff said never. */
+export function closesAt(name: string, now: Date = new Date()): number | undefined {
+  const own = zoneCloseAt()[name];
+  if (own !== undefined) return own < 0 ? undefined : own;
+  if (!NIGHT_CLOSED.includes(name)) return undefined;
+  return [0, 6].includes(serviceDay(now)) ? NIGHT_CLOSE.weekend : NIGHT_CLOSE.weekday;
+}
+
+/** Every place with no delivery right now: sectors closed today or by the hour, and the night-only names. */
+export function closedPlaces(now: Date = new Date()): string[] {
+  const zones = fixedZones(now);
+  return [
+    ...zones.filter((z) => z.off).map((z) => z.name),
+    ...NIGHT_CLOSED.filter((n) => !zones.some((z) => z.name === n) && closedByHour(closesAt(n, now), now)),
+  ];
+}
 
 /** Built-in sectors with staff's changes on top: new fees, sectors added from the chat, sectors closed today. */
 export function fixedZones(now: Date = new Date()): Zone[] {
@@ -81,12 +105,10 @@ export function fixedZones(now: Date = new Date()): Zone[] {
   const added = Object.keys(fees)
     .filter((name) => !FIXED_ZONES.some((z) => z.name === name))
     .map((name) => ({ name, feeCop: fees[name] }));
-  const close = zoneCloseAt();
-  return [...builtIn, ...added].map((z) => ({
-    ...z,
-    off: off.includes(z.name) || closedByHour(close[z.name], now),
-    ...(close[z.name] !== undefined ? { closesAt: close[z.name] } : {}),
-  }));
+  return [...builtIn, ...added].map((z) => {
+    const at = closesAt(z.name, now);
+    return { ...z, off: off.includes(z.name) || closedByHour(at, now), ...(at !== undefined ? { closesAt: at } : {}) };
+  });
 }
 
 /** "la independencia", "INDEPENDENCIA" and "Independencia 2" should all find the same sector. */

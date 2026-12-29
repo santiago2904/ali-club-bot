@@ -1,5 +1,5 @@
 import { hoursText } from "../config/businessHours";
-import { fixedZones, isDeliveryEnabled, STORE_ADDRESS, STORE_MAP_URL } from "../config/delivery";
+import { closedPlaces, fixedZones, isDeliveryEnabled, STORE_ADDRESS, STORE_MAP_URL } from "../config/delivery";
 import { deliveryResumeText } from "../config/runtimeSettings";
 import { waitEstimate } from "../config/waitEstimate";
 
@@ -23,7 +23,7 @@ const options = (list: string[]) =>
 export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: string; hiddenPhone?: boolean } = {}): string {
   const resume = deliveryResumeText(now);
   const wait = waitEstimate(now);
-  const closed = fixedZones(now).filter((z) => z.off).map((z) => z.name);
+  const closed = closedPlaces(now);
   const late = getMenu().filter((p) => delayText(p.id, now)).map((p) => `${p.name} (${delayText(p.id, now)})`);
   const out = getMenu().filter((p) => isSoldOut(p.id, now)).map((p) => p.name);
   return [
@@ -109,7 +109,7 @@ export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: s
     `     ${fixedZonesText(now)}.`,
     ...(closed.length
       ? [
-          `     HOY NO HAY DOMICILIO a: ${closed.join(", ")} (por lluvia o porque a esta hora ya no subimos hasta allá). Si el cliente está en uno de`,
+          `     HOY NO HAY DOMICILIO a: ${closed.join(", ")} (en este momento no estamos llegando hasta allá; NO inventes el motivo ni menciones lluvia: di solo eso). Vale también si llega por ubicación o por dirección: si el cliente está en uno de`,
           "     esos sectores, díselo con amabilidad y ofrécele pasar a recoger al local (set_pickup); no pidas ubicación.",
         ]
       : []),

@@ -242,8 +242,8 @@ export function zoneCloseAt(): Record<string, number> {
 /** `minutes` = minutes of the day from which the sector has no delivery; null removes the rule. */
 export function setZoneCloseAt(name: string, minutes: number | null): void {
   const next = { ...zoneCloseAt() };
-  if (minutes === null) delete next[name];
-  else next[name] = minutes;
+  // -1 = never: it also switches off a place's built-in night hour.
+  next[name] = minutes === null ? -1 : minutes;
   update({ zoneCloseAt: next });
 }
 

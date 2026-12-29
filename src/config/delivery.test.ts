@@ -1,4 +1,4 @@
-import { fixedZones } from "./delivery";
+import { closedPlaces, fixedZones } from "./delivery";
 import { resetSettings, setWaitMinutes, setZoneCloseAt } from "./runtimeSettings";
 import { setKitchenMinutes, waitEstimate } from "./waitEstimate";
 import { parseStaffCommand } from "../staff/control";
@@ -69,6 +69,26 @@ describe("sectors that close at night and the time told to customers", () => {
     expect(off(at(17))).toBe(false);
     setZoneCloseAt("Pandora", null);
     expect(off(at(22))).toBe(false);
+  });
+
+  it("does not go to Nariño, Santa Mónica or Santa Lucía at night: from 7:30 p.m. on weekdays, 7:00 p.m. on weekends", () => {
+    resetSettings();
+    // 29 Dec 2026 is a Tuesday, 2 Jan 2027 a Saturday (Colombia time = UTC-5).
+    const tue = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 29, h + 5, m));
+    const sat = (h: number, m = 0) => new Date(Date.UTC(2027, 0, 2, h + 5, m));
+    expect(closedPlaces(tue(19, 29))).toEqual([]);
+    expect(closedPlaces(tue(19, 30))).toEqual(["Nariño", "Santa Mónica", "Santa Lucía"]);
+    expect(closedPlaces(sat(19, 0))).toEqual(["Nariño", "Santa Mónica", "Santa Lucía"]);
+    expect(closedPlaces(sat(18, 59))).toEqual([]);
+    expect(closedPlaces(tue(25))).toHaveLength(3); // 1 a.m., same night
+    expect(findZone("nariño", tue(20))?.off).toBe(true);
+    expect(buildSystemPrompt(tue(20))).toContain("HOY NO HAY DOMICILIO a: Nariño, Santa Mónica, Santa Lucía");
+    // Staff can move one of them, or switch its night hour off.
+    setZoneCloseAt("Nariño", 21 * 60);
+    expect(closedPlaces(tue(20))).toEqual(["Santa Mónica", "Santa Lucía"]);
+    setZoneCloseAt("Santa Mónica", null);
+    expect(closedPlaces(tue(20))).toEqual(["Santa Lucía"]);
+    resetSettings();
   });
 
   it("tells about 20 minutes over the kitchen's time for delivery, unless staff gave their own number", () => {

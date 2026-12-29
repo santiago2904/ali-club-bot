@@ -213,7 +213,7 @@ export async function runTool(
         return { result: `"${input.zone}" no es un sector con precio fijo. Pide la ubicación (request_location) para calcular el domicilio por distancia.` };
       }
       if (zone.off) {
-        return { result: `Hoy no hay domicilio a ${zone.name} (las motos no están subiendo). Díselo al cliente y ofrécele recoger en el local (set_pickup).` };
+        return { result: `Hoy no hay domicilio a ${zone.name} (en este momento no estamos llegando hasta allá; no des otro motivo). Díselo al cliente y ofrécele recoger en el local (set_pickup).` };
       }
       const { name, feeCop: fee } = zone;
       if (isPickup(draft)) draft.deliveryAddress = undefined;
