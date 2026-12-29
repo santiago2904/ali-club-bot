@@ -1,4 +1,4 @@
-import { deliveryEnabledAt, setDelivery, zoneCloseAt, zoneFees, zonesOff } from "./runtimeSettings";
+import { deliveryEnabledAt, nightRule, setDelivery, zoneCloseAt, zoneFees, zonesOff } from "./runtimeSettings";
 
 // Store pin: ALI CLUB, San Javier, Medellín (from Google Maps).
 export const STORE_LOCATION = { lat: 6.2514348, lng: -75.621668 };
@@ -74,18 +74,23 @@ export const closedByHour = (closesAt: number | undefined, now: Date): boolean =
   closesAt !== undefined && closesAt >= 0 && (colombiaMinutes(now) >= closesAt || colombiaMinutes(now) < 6 * 60);
 
 // Places the couriers do not go to at night (owner, 29 Dec 2026): from 7:30 p.m. Monday to Thursday, 7:00 p.m. on
-// Fridays, Saturdays and Sundays. Santa Lucía has no fixed fee (it is quoted by distance), so it is only a name here.
-export const NIGHT_CLOSED = ["Nariño", "Santa Mónica", "Santa Lucía"];
-const NIGHT_CLOSE = { weekday: 19 * 60 + 30, weekend: 19 * 60 };
+// Fridays, Saturdays and Sundays. Staff changes the list and both hours from the chat ("noche ...").
+// A place without a fixed fee (Santa Lucía is quoted by distance) is only a name here.
+const NIGHT_DEFAULT = { places: ["Nariño", "Santa Mónica", "Santa Lucía"], weekday: 19 * 60 + 30, weekend: 19 * 60 };
+export const nightPlaces = (): string[] => nightRule().places ?? NIGHT_DEFAULT.places;
+export const nightHours = (): { weekday: number; weekend: number } => ({
+  weekday: nightRule().weekday ?? NIGHT_DEFAULT.weekday,
+  weekend: nightRule().weekend ?? NIGHT_DEFAULT.weekend,
+});
 // A night's service runs past midnight: 1 a.m. on Monday still belongs to Sunday's night.
 const serviceDay = (now: Date): number => new Date(now.getTime() - (5 + 6) * 3_600_000).getUTCDay();
 
-/** From which minute of the day a place has no delivery tonight. Staff's own hour wins; -1 = staff said never. */
+/** From which minute of the day a place has no delivery tonight. Staff's own hour for one sector wins; -1 = never. */
 export function closesAt(name: string, now: Date = new Date()): number | undefined {
   const own = zoneCloseAt()[name];
   if (own !== undefined) return own < 0 ? undefined : own;
-  if (!NIGHT_CLOSED.includes(name)) return undefined;
-  return [0, 5, 6].includes(serviceDay(now)) ? NIGHT_CLOSE.weekend : NIGHT_CLOSE.weekday;
+  if (!nightPlaces().includes(name)) return undefined;
+  return [0, 5, 6].includes(serviceDay(now)) ? nightHours().weekend : nightHours().weekday;
 }
 
 /** Every place with no delivery right now: sectors closed today or by the hour, and the night-only names. */
@@ -93,7 +98,7 @@ export function closedPlaces(now: Date = new Date()): string[] {
   const zones = fixedZones(now);
   return [
     ...zones.filter((z) => z.off).map((z) => z.name),
-    ...NIGHT_CLOSED.filter((n) => !zones.some((z) => z.name === n) && closedByHour(closesAt(n, now), now)),
+    ...nightPlaces().filter((n) => !zones.some((z) => z.name === n) && closedByHour(closesAt(n, now), now)),
   ];
 }
 

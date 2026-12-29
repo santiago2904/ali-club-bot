@@ -1,3 +1,7 @@
+import { StaffController } from "../staff/control";
+import { FakeWhatsAppClient } from "../whatsapp/client";
+import { OrderService } from "../orders/orderService";
+import { MemoryOrderRepository } from "../orders/memoryOrderRepository";
 import { closedPlaces, fixedZones } from "./delivery";
 import { resetSettings, setWaitMinutes, setZoneCloseAt } from "./runtimeSettings";
 import { setKitchenMinutes, waitEstimate } from "./waitEstimate";
@@ -91,6 +95,24 @@ describe("sectors that close at night and the time told to customers", () => {
     expect(closedPlaces(tue(20))).toEqual(["Santa Mónica", "Santa Lucía"]);
     setZoneCloseAt("Santa Mónica", null);
     expect(closedPlaces(tue(20))).toEqual(["Santa Lucía"]);
+    resetSettings();
+  });
+
+  it("lets staff change the night list and both hours from the chat", async () => {
+    resetSettings();
+    const tue = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 29, h + 5, m));
+    const wa = new FakeWhatsAppClient();
+    const staff = new StaffController(new OrderService(new MemoryOrderRepository()), wa, { now: () => tue(20) } as any);
+    await staff.handle("noche agregar pandora", "573000000001");
+    await staff.handle("noche quitar santa lucia", "573000000001");
+    expect(closedPlaces(tue(20))).toEqual(["Pandora", "Nariño", "Santa Mónica"]);
+    await staff.handle("noche semana 9pm", "573000000001");
+    expect(closedPlaces(tue(20))).toEqual([]);
+    expect(closedPlaces(tue(21))).toHaveLength(3);
+    await staff.handle("noche finde 6:30", "573000000001");
+    expect(closedPlaces(new Date(Date.UTC(2027, 0, 2, 18 + 5, 30)))).toHaveLength(3);
+    await staff.handle("noche", "573000000001");
+    expect(wa.sent.at(-1)).toMatchObject({ text: expect.stringContaining("Lunes a jueves: desde las 9:00 p.m.") });
     resetSettings();
   });
 

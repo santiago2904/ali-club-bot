@@ -34,6 +34,10 @@ export interface RuntimeSettings {
   zoneFees?: Record<string, number>;
   /** Sectors that stop having delivery every night from a given time: sector → minutes of the day (Colombia). Kept until changed. */
   zoneCloseAt?: Record<string, number>;
+  /** Places the couriers skip at night, and from when (minutes of the day). Unset = the built-in list and hours. */
+  nightPlaces?: string[];
+  nightWeekday?: number;
+  nightWeekend?: number;
   /** Sectors with no delivery today (rain: the bikes cannot get up there). */
   zonesOff?: string[];
   /** Epoch ms (next midnight) when today's closed sectors open again. */
@@ -81,6 +85,9 @@ export function hydrateSettings(raw: unknown): void {
     next.zoneFees = r.zoneFees as Record<string, number>;
   }
   if (strings(r.zonesOff)) next.zonesOff = r.zonesOff;
+  if (strings(r.nightPlaces)) next.nightPlaces = r.nightPlaces;
+  if (typeof r.nightWeekday === "number") next.nightWeekday = r.nightWeekday;
+  if (typeof r.nightWeekend === "number") next.nightWeekend = r.nightWeekend;
   if (r.zoneCloseAt && typeof r.zoneCloseAt === "object" && Object.values(r.zoneCloseAt).every((v) => typeof v === "number")) {
     next.zoneCloseAt = r.zoneCloseAt as Record<string, number>;
   }
@@ -233,6 +240,18 @@ export function setZoneFee(name: string, feeCop: number): void {
 export function zonesOff(now: Date = new Date()): string[] {
   if (!state.zonesOff || !state.zonesOffUntil || now.getTime() >= state.zonesOffUntil) return [];
   return state.zonesOff;
+}
+
+export function nightRule(): { places?: string[]; weekday?: number; weekend?: number } {
+  return { places: state.nightPlaces, weekday: state.nightWeekday, weekend: state.nightWeekend };
+}
+
+export function setNightRule(patch: { places?: string[]; weekday?: number; weekend?: number }): void {
+  update({
+    ...(patch.places ? { nightPlaces: patch.places } : {}),
+    ...(patch.weekday !== undefined ? { nightWeekday: patch.weekday } : {}),
+    ...(patch.weekend !== undefined ? { nightWeekend: patch.weekend } : {}),
+  });
 }
 
 export function zoneCloseAt(): Record<string, number> {

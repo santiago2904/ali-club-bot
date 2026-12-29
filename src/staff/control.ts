@@ -2,6 +2,8 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { BOT_CONFIG, type BotConfig } from "../bot/botConfig";
 import { isPickup, itemLabel, mapsLink, type Order } from "../domain/order";
 import { waitEstimate } from "../config/waitEstimate";
+import { nightHours, nightPlaces } from "../config/delivery";
+import { setNightRule } from "../config/runtimeSettings";
 import { findZone, fixedZones, isDeliveryEnabled, setDeliveryEnabled } from "../config/delivery";
 import { delayText, getMenu, isSoldOut, searchProducts } from "../config/menu";
 import { isBotEnabled, setBotEnabled, setChatBot } from "../bot/botPause";
@@ -32,6 +34,7 @@ export type StaffCommand =
   | { action: "orders" }
   | { action: "help" }
   | { action: "status" }
+  | { action: "night"; op: "list" | "add" | "remove" | "weekday" | "weekend"; name?: string; at?: number }
   | { action: "bot"; on: boolean; phone?: string }
   | { action: "pos"; on: boolean };
 
@@ -105,6 +108,18 @@ export function parseStaffCommand(text: string): StaffCommand | null {
     return { action: "stock", op: !query ? "list" : /^(disponible|ya hay)/i.test(stock[1]) ? "back" : "out", query };
   }
   if (ZONES_RE.test(t)) return { action: "zone", op: "list", name: "" };
+  // Places with no delivery at night: "noche", "noche agregar pandora", "noche quitar nariño", "noche semana 8pm", "noche finde 7pm".
+  if (/^noche$/i.test(t)) return { action: "night", op: "list" };
+  const nightPlace = /^noche\s+(agregar|quitar)\s+(.{2,40})$/i.exec(t);
+  if (nightPlace) return { action: "night", op: nightPlace[1].toLowerCase() === "agregar" ? "add" : "remove", name: nightPlace[2].trim() };
+  const nightHour = /^noche\s+(semana|finde|fin de semana)\s+(?:a\s+las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.?\s?m\.?|p\.?\s?m\.?)?$/i.exec(t);
+  if (nightHour) {
+    const h = Number(nightHour[2]);
+    const m = Number(nightHour[3] ?? 0);
+    if (h > 23 || m > 59) return null;
+    const pm = nightHour[4] ? /^p/i.test(nightHour[4]) : h < 12;
+    return { action: "night", op: /^semana$/i.test(nightHour[1]) ? "weekday" : "weekend", at: ((h % 12) + (pm ? 12 : 0)) * 60 + m };
+  }
   // "sector pandora cierra 9pm": no delivery there every night from that time. "cierra nunca" removes it.
   const closes = /^sector\s+(.{2,40}?)\s+cierra\s+(?:a\s+las?\s+)?(nunca|off|no|(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.?\s?m\.?|p\.?\s?m\.?)?)$/i.exec(t);
   if (closes) {
@@ -267,6 +282,38 @@ export class StaffController {
           : cmd.on
             ? "🖥️ Sistema CONECTADO. Los pedidos nuevos llegan a la caja en «Por enlace»: acéptalos o recházalos allá y yo le aviso al cliente. Para desconectar: sistema off"
             : "🔌 Sistema DESCONECTADO. Dejo de enviar pedidos a la caja y de leer lo que pase allá; se aprueban por aquí como antes. Los que ya estaban en la caja hay que aprobarlos aquí. Para reconectar: sistema on",
+      );
+      return true;
+    }
+
+    if (cmd.action === "night") {
+      const now = this.config?.now() ?? new Date();
+      const hour = (min: number) => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, "0")} ${min >= 720 ? "p.m." : "a.m."}`;
+      const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+      if (cmd.op === "add" && cmd.name) {
+        // A sector with a fixed fee keeps its exact name; anything else is kept as written (Santa Lucía has no fee).
+        const name = findZone(cmd.name, now)?.name ?? cmd.name.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+        if (!nightPlaces().some((p) => norm(p) === norm(name))) setNightRule({ places: [...nightPlaces(), name] });
+      } else if (cmd.op === "remove" && cmd.name) {
+        const left = nightPlaces().filter((p) => norm(p) !== norm(cmd.name!) && norm(p) !== norm(findZone(cmd.name!, now)?.name ?? ""));
+        if (left.length === nightPlaces().length) {
+          await this.tell(reviewedBy, `⚠️ "${cmd.name}" no está en la lista de la noche. Escribe "noche" para verla.`);
+          return true;
+        }
+        setNightRule({ places: left });
+      } else if (cmd.op === "weekday" || cmd.op === "weekend") {
+        setNightRule({ [cmd.op]: cmd.at });
+      }
+      const h = nightHours();
+      await this.tell(reviewedBy,
+        [
+          "🌙 *Lugares sin domicilio de noche*",
+          nightPlaces().length ? nightPlaces().map((p) => `• ${p}`).join("\n") : "• (ninguno)",
+          `Lunes a jueves: desde las ${hour(h.weekday)}`,
+          `Viernes, sábado y domingo: desde las ${hour(h.weekend)}`,
+          "",
+          "Cambiar: noche agregar <lugar> · noche quitar <lugar> · noche semana 8pm · noche finde 7pm",
+        ].join("\n"),
       );
       return true;
     }

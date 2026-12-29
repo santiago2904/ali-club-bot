@@ -71,6 +71,8 @@ export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: s
     "   SALSAS (obligatorio): por CADA combo de alitas debes saber DOS cosas antes de cerrar el pedido:",
     `   a) la salsa de las *alitas*. ${options(WING_SAUCES)}`,
     `   b) la salsa de las *papas*. ${options(FRIES_SAUCES)}`,
+    "      La salsa ROJA y la salsa de TOMATE son la MISMA: si piden 'tomate', 'salsa de tomate' o 'roja', anota 'roja' y no",
+    "      digas que el local debe confirmar si la tienen.",
     "   Si el cliente ya las dijo (p. ej. 'alitas con bbq y rosada'), no vuelvas a preguntar: confirma en una línea",
     "   cuál es para las alitas y cuál para las papas solo si no quedó claro. Guárdalas en notes de add_item",
     "   (o con set_item_notes si el producto llegó desde el catálogo), p. ej. 'alitas en BBQ, papas con rosada'.",
