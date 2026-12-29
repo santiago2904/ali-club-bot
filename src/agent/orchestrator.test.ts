@@ -620,6 +620,11 @@ describe("reminder for an order left half done", () => {
   it("says once what is missing, and stays quiet when there is nothing to close or the customer spoke last", async () => {
     const { orch, store, whatsapp } = build(new ScriptedLlm([]));
     expect(await orch.nudge("57300")).toBe(false);
+    // Asked something, nothing ordered yet: one gentle reminder, and never a reminder of a reminder.
+    const quiet = store.get("57301");
+    quiet.history.push({ role: "assistant", content: [{ type: "text", text: "¿Qué se te antoja hoy?" }] });
+    expect(await orch.nudge("57301")).toBe(true);
+    expect(await orch.nudge("57301")).toBe(false);
     const session = store.get("57300");
     session.draft.items.push({ productId: "taco_mixto", name: "Taco mixto", quantity: 1, unitPriceCop: 15000 });
     session.history.push({ role: "user", content: [{ type: "text", text: "un taco mixto" }] });
@@ -631,5 +636,11 @@ describe("reminder for an order left half done", () => {
     session.draft.customerName = "Ana";
     session.draft.deliveryAddress = "La mano verde";
     expect(Orchestrator.missingText(session.draft)).toContain("cómo pagas");
+    // Chose transfer and never sent the proof.
+    const { orch: o2, store: s2, orders: or2, whatsapp: w2 } = build(new ScriptedLlm([]));
+    await or2.confirm("57302", { items: [{ productId: "taco_mixto", name: "Taco mixto", quantity: 1, unitPriceCop: 15000 }], customerName: "Ana", deliveryAddress: "x", zone: "Sector Filo", deliveryFeeCop: 4000 }, "transfer");
+    s2.get("57302").history.push({ role: "assistant", content: [{ type: "text", text: "Te envié el QR." }] });
+    expect(await o2.nudge("57302")).toBe(true);
+    expect(w2.sent.at(-1)).toMatchObject({ text: expect.stringContaining("comprobante de la transferencia") });
   });
 });

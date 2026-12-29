@@ -33,7 +33,7 @@ const CLOSED_NOTICE_EVERY_MS = 30 * 60 * 1000;
 /** How far back the bot reads what staff told the customer. */
 const STAFF_CONTEXT_MS = 3 * 60 * 60 * 1000;
 // Silence with an unfinished order before the bot reminds the customer once. 0 turns it off (tests).
-const NUDGE_AFTER_MS = process.env.VITEST ? 0 : 6 * 60_000;
+const NUDGE_AFTER_MS = process.env.VITEST ? 0 : 7 * 60_000;
 /** Orders the customer is still waiting on. */
 const ACTIVE_STATUSES: string[] = ["awaiting_payment", "pending_review", "approved", "ready", "on_the_way"];
 
@@ -88,10 +88,11 @@ export class Orchestrator {
    */
   private nudges = new Map<string, NodeJS.Timeout>();
 
-  private scheduleNudge(phone: string, session: Session): void {
+  private scheduleNudge(phone: string): void {
     clearTimeout(this.nudges.get(phone));
     this.nudges.delete(phone);
-    if (session.draft.items.length === 0 || NUDGE_AFTER_MS <= 0) return;
+    // What to say, or whether to say anything, is decided when it fires: by then the customer may have finished.
+    if (NUDGE_AFTER_MS <= 0) return;
     const timer = setTimeout(() => void this.nudge(phone).catch((err) => console.error("Nudge failed:", (err as Error).message)), NUDGE_AFTER_MS);
     timer.unref?.();
     this.nudges.set(phone, timer);
@@ -110,12 +111,24 @@ export class Orchestrator {
     if (!isBotEnabled() || !this.isOpenFor(phone)) return false;
     await this.store.load(phone);
     const session = this.store.get(phone);
-    // Still unfinished, and the last word was the bot's: the customer is the one who went quiet.
-    if (session.draft.items.length === 0 || session.history.at(-1)?.role !== "assistant") return false;
+    // The last word was the bot's: the customer is the one who went quiet.
+    const last = session.history.at(-1);
+    if (last?.role !== "assistant") return false;
+    const lastText = (Array.isArray(last.content) ? last.content : []).map((c: any) => (c?.type === "text" ? c.text : "")).join(" ");
+    let text: string;
+    if (session.draft.items.length > 0) {
+      text = `¿Sigues por ahí? 😊 Para poder cerrar y montar tu pedido solo me falta ${Orchestrator.missingText(session.draft)}.`;
+    } else if ((await this.orders.recentByPhone(phone)).some((o) => o.status === "awaiting_payment")) {
+      text = "¿Sigues por ahí? 😊 Para poder montar tu pedido solo me falta el comprobante de la transferencia. Si prefieres pagar en efectivo, dímelo y lo cambio.";
+    } else if (lastText.includes("?") && !lastText.startsWith("¿Sigues por ahí?")) {
+      // The bot asked something and got no answer, with nothing ordered yet.
+      text = "¿Sigues por ahí? 😊 Cuando quieras seguimos con tu pedido.";
+    } else {
+      return false;
+    }
     // Someone from the shop is talking to them: stay out.
     const lookup = async (p: string, since: Date) => (await this.whatsapp.lastHumanReplyAt(p, since)) ?? null;
     if (await isBotPaused(phone, this.config.now(), lookup)) return false;
-    const text = `¿Sigues por ahí? 😊 Para poder cerrar y montar tu pedido solo me falta ${Orchestrator.missingText(session.draft)}.`;
     await this.whatsapp.sendText(phone, text);
     session.history.push({ role: "assistant", content: [{ type: "text", text }] });
     this.store.save(session);
@@ -246,7 +259,7 @@ export class Orchestrator {
     }
 
     this.store.save(session);
-    this.scheduleNudge(phone, session);
+    this.scheduleNudge(phone);
     return replies;
   }
 
@@ -358,6 +371,8 @@ export class Orchestrator {
     session.history.push({ role: "user", content: [{ type: "text", text: userNote }] });
     session.history.push({ role: "assistant", content: [{ type: "text", text: reply }] });
     this.store.save(session);
+    // Proofs, locations and carts end with the bot asking for the next thing too.
+    this.scheduleNudge(session.phone);
   }
 
   private async askNextDeliveryStep(phone: string, session: Session): Promise<void> {
