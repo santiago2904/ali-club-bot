@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!-- Novedades para el dueño (29 dic 2026). Imagen: Chrome headless, --window-size=540,<alto> --force-device-scale-factor=2 --screenshot -->
+<html lang="es"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:540px;background:#17120e;color:#f6efe6;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;padding:26px 22px 22px}
+h1{font-size:25px;font-weight:800;letter-spacing:-.4px}
+h1 span{color:#ffb22e}
+.sub{color:#b9aa98;font-size:13.5px;margin-top:5px;line-height:1.4}
+.sec{margin-top:16px;background:#221b15;border:1px solid #33291f;border-radius:14px;padding:14px}
+.sec h2{font-size:15.5px;font-weight:700;margin-bottom:5px}
+.sec h2 em{font-style:normal;color:#ffb22e}
+.sec p{font-size:13.5px;line-height:1.42;color:#e6dccf}
+.ex{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.you,.bot{max-width:88%;border-radius:10px;padding:7px 10px;font-size:13px;line-height:1.35}
+.you{align-self:flex-end;background:#0f0b08;border:1px solid #3d3125;font-family:"SF Mono",Menlo,monospace;color:#ffe2ad}
+.bot{align-self:flex-start;background:#2f3a2a;border:1px solid #44553c;color:#eaf3e2}
+.who{font-size:10.5px;text-transform:uppercase;letter-spacing:1px;color:#8f8171;margin-top:4px}
+.who.r{text-align:right}
+.note{margin-top:16px;font-size:12.8px;line-height:1.5;color:#b9aa98}
+.note b{color:#f6efe6}
+</style></head><body>
+<h1>Novedades del bot <span>Ali~club</span></h1>
+
+<p class="sub">Lo que cambió desde el 29 de diciembre. Ya está funcionando en el WhatsApp del local.</p>
+
+<div class="sec"><h2>1. El bot dice <em>cuánto se demora</em></h2>
+<p>Toma el tiempo de cocina del sistema y le suma 20 minutos para domicilio. Ya no manda alerta al equipo por esa pregunta.</p>
+<div class="ex">
+<div class="who r">Cliente</div><div class="you">se demora mucho?</div>
+<div class="who">Bot</div><div class="bot">Se está demorando <b>aproximadamente 39 minutos</b>, contados desde que el local confirme el pedido. Cuando salga, el domiciliario se comunica contigo para la entrega.</div>
+</div>
+<p style="margin-top:9px">Si un admin escribe <b>tiempo 60</b> o «estamos a una hora», el bot usa ese tiempo.</p></div>
+
+<div class="sec"><h2>2. <em>Insiste</em> cuando el cliente se queda callado</h2>
+<p>A los 7 minutos de silencio escribe una sola vez. También cuando falta el comprobante de la transferencia.</p>
+<div class="ex">
+<div class="who">Bot, 7 minutos después</div><div class="bot">¿Sigues por ahí? 😊 Para poder cerrar y montar tu pedido solo me falta saber a nombre de quién va y dónde te lo entregamos.</div>
+</div></div>
+
+<div class="sec"><h2>3. <em>Agregar</em> a un pedido ya pagado</h2>
+<p>Si el primer pedido no ha salido, el cliente solo paga lo nuevo, sin otro domicilio. Si ya salió, es un pedido aparte.</p>
+<div class="ex">
+<div class="who r">Cliente, con su pedido en cocina</div><div class="you">agrégame una coca cola 1.5</div>
+<div class="who">Le llega al equipo</div><div class="bot">ADICIÓN al pedido #230 (turno 11): 1 × Coca cola 1.5. Miren si alcanzan a incluirla antes de que salga; no se cobró otro domicilio.</div>
+</div></div>
+
+<div class="sec"><h2>4. Domiciliario con <em>dos botones</em></h2>
+<p>Cada domicilio le llega con los botones <b>Llevar pedido</b> y <b>Entregado</b>. Al tocar el primero, el cliente recibe el aviso.</p>
+<div class="ex">
+<div class="who">Le llega al cliente</div><div class="bot">¡Tu pedido ya salió y va en camino! 🛵</div>
+</div></div>
+
+<div class="sec"><h2>5. <em>Devuelta de 50</em> sin alertas</h2>
+<p>El bot entiende que paga con un billete de $50.000 o $100.000 y lo anota. No molesta al equipo.</p>
+<div class="ex">
+<div class="who r">Cliente</div><div class="you">devuelta de 50</div>
+<div class="who">Bot</div><div class="bot">Listo, el domiciliario lleva la devuelta de $50.000.</div>
+</div></div>
+
+<div class="sec"><h2>6. Lugares <em>sin domicilio de noche</em></h2>
+<p>Nariño, Santa Mónica y Santa Lucía: desde las <b>7:30 p.m.</b> de lunes a jueves y desde las <b>7:00 p.m.</b> viernes, sábado y domingo. El bot ofrece recoger en el local.</p>
+<div class="ex">
+<div class="who r">Para ver o cambiar la lista</div><div class="you">noche</div>
+<div class="who r"></div><div class="you">noche agregar pandora</div>
+<div class="who r"></div><div class="you">noche semana 8pm</div>
+</div>
+<p style="margin-top:9px">También sirve decirlo normal: «de noche tampoco vamos a Pandora».</p></div>
+
+<div class="sec"><h2>7. Precios del <em>Salado</em></h2>
+<p>Cancha del Salado <b>$4.000</b> · Iglesia del Salado <b>$5.000</b> · Salado <b>$6.000</b>. Además, salsa roja y tomate son la misma.</p>
+</div>
+
+<p class="note"><b>Pendiente con la persona del sistema:</b> que el botón del domiciliario lo asigne también en la caja, y que una adición se sume al pedido original en vez de salir con otro turno.</p>
+</body></html>
