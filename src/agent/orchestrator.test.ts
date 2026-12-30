@@ -2,7 +2,7 @@ import { buildSystemPrompt } from "./prompt";
 import { noteStaffInbound, resetStaffWindow } from "../bot/staffWindow";
 import { setDeliveryEnabled } from "../config/delivery";
 import { describe, it, expect } from "vitest";
-import { Orchestrator, greetingName } from "./orchestrator";
+import { Orchestrator, greetingName, healHistory } from "./orchestrator";
 import { MemorySessionStore } from "../sessions/sessionStore";
 import { OrderService } from "../orders/orderService";
 import { MemoryOrderRepository } from "../orders/memoryOrderRepository";
@@ -642,5 +642,33 @@ describe("reminder for an order left half done", () => {
     s2.get("57302").history.push({ role: "assistant", content: [{ type: "text", text: "Te envié el QR." }] });
     expect(await o2.nudge("57302")).toBe(true);
     expect(w2.sent.at(-1)).toMatchObject({ text: expect.stringContaining("comprobante de la transferencia") });
+  });
+});
+
+describe("a reply cut off in the middle of a tool call", () => {
+  it("does not run the half-written call, asks again and keeps the chat valid", async () => {
+    const llm = new ScriptedLlm([
+      { text: "", toolUses: [{ id: "t1", name: "add_item", input: { productId: "taco_mixto" } }], stopReason: "end" },
+      { text: "Listo, ¿algo más?", toolUses: [], stopReason: "end" },
+    ]);
+    const { orch, store } = build(llm);
+    const out = await orch.handleText("57300", "un taco");
+    expect(out).toEqual(["Listo, ¿algo más?"]);
+    const h = store.get("57300").history as any[];
+    expect(h[2].content[0]).toMatchObject({ type: "tool_result", tool_use_id: "t1" });
+    expect(store.get("57300").draft.items).toHaveLength(0);
+  });
+
+  it("repairs a chat that was already left with unanswered tool calls", () => {
+    const h: any[] = [
+      { role: "user", content: [{ type: "text", text: "hola" }] },
+      { role: "assistant", content: [{ type: "tool_use", id: "a", name: "remove_item", input: {} }, { type: "tool_use", id: "b", name: "add_item", input: {} }] },
+      { role: "user", content: [{ type: "text", text: "Para el salón rojo" }] },
+    ];
+    healHistory(h);
+    expect(h).toHaveLength(4);
+    expect(h[2].content.map((b: any) => b.tool_use_id)).toEqual(["a", "b"]);
+    healHistory(h);
+    expect(h).toHaveLength(4);
   });
 });

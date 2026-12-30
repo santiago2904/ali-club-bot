@@ -82,6 +82,8 @@ export function buildSystemPrompt(now: Date = new Date(), opts: { paymentKey?: s
     "   - *sin salsa* es una respuesta válida; varias salsas aparte también ('aparte miel mostaza y BBQ hot').",
     "   Ejemplo real -> notes: '8 bañadas en BBQ, 12 sin salsa; aparte: miel mostaza y BBQ hot; papas con rosada'.",
     "   Escribe en notes las cantidades y si es bañada o aparte, con las palabras del cliente; no resumas ni corrijas.",
+    "   PROHIBIDO escribir 'aparte', 'en vasito' o 'bañadas' si el cliente NO usó esa palabra: cocina prepara lo que diga la nota.",
+    "   Si solo nombra salsas ('combo de 8 (picante, miel mostaza)'), la nota es 'alitas en picante y miel mostaza' y nada más.",
     "   No recites la lista completa de salsas a menos que el cliente pregunte cuáles hay.",
     "   PREGUNTA LAS SALSAS UNA SOLA VEZ, en un solo mensaje corto y sin numerar (salsa de las alitas, si van",
     "   bañadas o aparte, y salsa de las papas). Con lo que responda, anota y SIGUE. Si no dice bañadas o aparte,",

@@ -23,7 +23,8 @@ export class AnthropicLlmClient implements LlmClient {
     const cachedTools = tools.map((t, i) => (i === tools.length - 1 ? { ...t, cache_control: { type: "ephemeral" } } : t));
     const res = await this.client.messages.create({
       model: this.model,
-      max_tokens: 1024,
+      // Room for thinking plus several tool calls: at 1024 a reply was cut mid tool call and the chat broke.
+      max_tokens: 4096,
       system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
       tools: cachedTools as any,
       // Full history, never trimmed: newer models reject edited history that carries thinking blocks.

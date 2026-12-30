@@ -1,6 +1,6 @@
 import { resetSettings, setSoldOut, setZoneOff } from "../config/runtimeSettings";
 import { describe, it, expect } from "vitest";
-import { runTool, TOOL_DEFS, type ToolContext } from "./tools";
+import { runTool, TOOL_DEFS, inventedServing, type ToolContext } from "./tools";
 import { MemorySessionStore } from "../sessions/sessionStore";
 import { OrderService } from "../orders/orderService";
 import { MemoryOrderRepository } from "../orders/memoryOrderRepository";
@@ -385,5 +385,20 @@ describe("runTool", () => {
     for (const forbidden of ["approve_order", "confirm_payment", "approve", "mark_paid"]) {
       expect(names).not.toContain(forbidden);
     }
+  });
+});
+
+describe("inventedServing", () => {
+  const said = (text: string) => [{ role: "user", content: [{ type: "text", text }] }];
+  it("warns when the note says aparte and the customer only named sauces", () => {
+    const h = said("Un combos de x8 (Picante, miel mostaza) Salsa para las papas: rosada piña y ajo");
+    expect(inventedServing("alitas aparte en picante y miel mostaza; papas con rosada", h)).toContain('"aparte"');
+    expect(inventedServing("alitas bañadas en picante", h)).toContain('"bañadas"');
+    expect(inventedServing("alitas en picante y miel mostaza; papas con rosada", h)).toBe("");
+  });
+  it("stays quiet when the customer said it, even misspelled", () => {
+    expect(inventedServing("alitas con BBQ picante aparte", said("la salsa de las alitas BBQ PICANTE APATRE"))).toBe("");
+    expect(inventedServing("alitas bañadas en BBQ", said("Baladas porfa"))).toBe("");
+    expect(inventedServing("papas con salsa roja aparte en tarrito", said("salsa roja pero aparte en un tarrito"))).toBe("");
   });
 });

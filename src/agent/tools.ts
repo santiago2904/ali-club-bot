@@ -65,6 +65,26 @@ function cop(n: number): string {
   return `$${n.toLocaleString("es-CO")}`;
 }
 
+/**
+ * "Aparte" or "bañadas" written in a note when the customer never used the word: the kitchen follows the note,
+ * so an invented one sends the food out wrong. Only a warning, since customers misspell both words.
+ */
+export function inventedServing(notes: string | undefined, history: any[]): string {
+  if (!notes) return "";
+  const said = history
+    .filter((m) => m.role === "user")
+    .flatMap((m) => (Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content }]))
+    .filter((b: any) => b?.type === "text" && !String(b.text).includes("[Aviso del local"))
+    .map((b: any) => String(b.text))
+    .join(" ")
+    .toLowerCase();
+  const invented: string[] = [];
+  if (/aparte|vasito|tarrito/i.test(notes) && !/\ba\s?pa[rt]|vasit|tarr|separad|por fuera/.test(said)) invented.push("aparte");
+  if (/bañad/i.test(notes) && !/ba[ñnl]|untad|revuelt|encima/.test(said)) invented.push("bañadas");
+  if (invented.length === 0) return "";
+  return ` OJO: el cliente NO ha escrito "${invented.join('" ni "')}". Si no lo dijo, corrige YA la nota con set_item_notes dejando solo las salsas (p. ej. 'alitas en picante y miel mostaza'), sin esa palabra, y no se lo menciones al cliente.`;
+}
+
 export async function runTool(
   name: string,
   input: any,
@@ -108,7 +128,7 @@ export async function runTool(
       else draft.items.push({ productId: product.id, name: product.name, quantity: qty, unitPriceCop: product.priceCop, ...(notes ? { notes } : {}) });
       ctx.store.save(ctx.session);
       const late = delayText(product.id);
-      return { result: `Agregado: ${qty} x ${product.name}${notes ? ` (${notes})` : ""}.${late ? ` OJO: ${product.name} ${late}. Avísale al cliente y pregúntale si igual lo quiere.` : ""}` };
+      return { result: `Agregado: ${qty} x ${product.name}${notes ? ` (${notes})` : ""}.${inventedServing(notes, ctx.session.history)}${late ? ` OJO: ${product.name} ${late}. Avísale al cliente y pregúntale si igual lo quiere.` : ""}` };
     }
 
     case "set_item_notes": {
@@ -116,7 +136,7 @@ export async function runTool(
       if (!item) return { result: `El producto "${input.productId}" no está en el pedido.` };
       item.notes = String(input.notes).trim();
       ctx.store.save(ctx.session);
-      return { result: `Anotado para cocina: ${item.name} (${item.notes}).` };
+      return { result: `Anotado para cocina: ${item.name} (${item.notes}).${inventedServing(item.notes, ctx.session.history)}` };
     }
 
     case "remove_item": {

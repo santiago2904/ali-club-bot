@@ -166,6 +166,7 @@ export class Orchestrator {
       intro = `[El sistema ya saludó al cliente${name ? ` (${name})` : ""}; no vuelvas a saludar]\n`;
     }
     intro += closedNote + (await this.staffNote(phone, session));
+    healHistory(session.history);
     session.history.push({ role: "user", content: [{ type: "text", text: intro + text }] });
 
     const system = buildSystemPrompt(this.config.now(), { paymentKey: this.config.paymentKey, hiddenPhone: !isRealPhone(phone) });
@@ -173,6 +174,7 @@ export class Orchestrator {
     // Text the model wrote before a tool call; used only if it ends the turn without saying anything.
     let held = "";
     let sentOther = false;
+    let cutOff = false;
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       let res;
@@ -195,6 +197,13 @@ export class Orchestrator {
         }
       }
       session.history.push({ role: "assistant", content: assistantContent });
+
+      // Cut off mid tool call (token limit): nothing ran. Answer the calls so the chat stays valid, and ask again.
+      if (res.stopReason !== "tool_use" && res.toolUses.length > 0) {
+        healHistory(session.history);
+        cutOff = true;
+        continue;
+      }
 
       // The interactive message already says it all: don't also send the model's text.
       if (res.toolUses.some((t) => SELF_EXPLANATORY_TOOLS.has(t.name))) res = { ...res, text: "" };
@@ -258,6 +267,8 @@ export class Orchestrator {
       await this.whatsapp.sendText(phone, held);
       replies.push(held);
     }
+
+    if (replies.length === 0 && !sentOther && cutOff) await this.handleOutage(phone);
 
     this.store.save(session);
     this.scheduleNudge(phone);
@@ -621,5 +632,27 @@ export class Orchestrator {
         await this.whatsapp.sendImage(staff, order.proofImagePath, `Comprobante #${id}`);
       }
     }
+  }
+}
+
+const NOT_RUN = "No se ejecutó: la respuesta se cortó antes de terminar. Vuelve a llamar la herramienta si todavía hace falta.";
+
+/**
+ * A turn cut short (token limit, restart mid-turn) leaves tool calls without results, and the API then
+ * rejects every later message of that chat. Adds the missing results in place.
+ */
+export function healHistory(history: any[]): void {
+  for (let i = 0; i < history.length; i++) {
+    const m = history[i];
+    if (m.role !== "assistant" || !Array.isArray(m.content)) continue;
+    const ids: string[] = m.content.filter((b: any) => b?.type === "tool_use").map((b: any) => b.id);
+    if (ids.length === 0) continue;
+    const next = history[i + 1];
+    const nextBlocks: any[] = next?.role === "user" && Array.isArray(next.content) ? next.content : [];
+    const answered = new Set(nextBlocks.filter((b) => b?.type === "tool_result").map((b) => b.tool_use_id));
+    const missing = ids.filter((id) => !answered.has(id)).map((id) => ({ type: "tool_result", tool_use_id: id, content: NOT_RUN }));
+    if (missing.length === 0) continue;
+    if (answered.size > 0) next.content = [...missing, ...nextBlocks];
+    else history.splice(i + 1, 0, { role: "user", content: missing });
   }
 }
